@@ -84,10 +84,10 @@ async function prepare(definitionPath: string, expectedEmployee?: string, option
   for (const path of [p.registryPath, join(desk, MARKER), join(desk, "agent.yaml"), join(desk, "contract.yaml"), join(profile, ".skillex-selection/.agents/skills.json")]) safe(path);
   if (stat(join(profile, ".agents"))) throw new Error("Strict specialist profile cannot have a .agents discovery root");
   const plan = await planRoleSelection(profile, definition.skills, p.selection);
-  const identity = readRoleIdentity(YAML.stringify({ identity: { name: definition.id, ...definition.memory } }), "", "");
+  const identity = readRoleIdentity(YAML.stringify({ identity: { name: definition.id, ...definition.memory } }), "", "", "specialist");
   if (identity.state !== "named") throw new Error("Invalid specialist memory identity");
   if (definition.identity) {
-    const other = readRoleIdentity(YAML.stringify({ identity: definition.identity }), "", "");
+    const other = readRoleIdentity(YAML.stringify({ identity: definition.identity }), "", "", "specialist");
     if (other.state !== "named" || !isDeepStrictEqual(other, identity)) throw new Error("identity and memory disagree");
   }
   const placement = { registry: p.registryPath, org: process.env.HERMES_ORG_PATH || join(p.hermesRoot, "org.yaml") };

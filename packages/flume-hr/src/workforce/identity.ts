@@ -7,12 +7,13 @@ export type RoleIdentity =
 
 const IDENTITY_NAME = /^[a-z0-9][a-z0-9_-]{0,57}$/u;
 const IDENTITY_BANK = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
+const SPECIALIST_RECALL_BANK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const IDENTITY_KEYS = new Set(["name", "write_bank", "recall_banks"]);
 const IDENTITY_RESERVED_BANKS = new Set(["custom", "hermes"]);
 const IDENTITY_MAX_RECALL_BANKS = 16;
 
-/** Established role.yaml semantics, shared by the role and Story 2.1 contracts. */
-export function readRoleIdentity(text: string, agentId: string, profileName: string): RoleIdentity {
+/** Role posts use the pinned template parser's lower-case bank IDs; specialists use exact-case Hindsight IDs. */
+export function readRoleIdentity(text: string, agentId: string, profileName: string, mode: "role" | "specialist" = "role"): RoleIdentity {
   let doc: ReturnType<typeof YAML.parseDocument>;
   try {
     doc = YAML.parseDocument(text, { uniqueKeys: true });
@@ -42,9 +43,12 @@ export function readRoleIdentity(text: string, agentId: string, profileName: str
   const rawRecall = fields.recall_banks === undefined || fields.recall_banks === null ? [] : fields.recall_banks;
   if (!Array.isArray(rawRecall)) return { state: "invalid", reason: "identity.recall_banks must be a list of bank ids" };
   const recallBanks = [expected];
+  const bankPattern = mode === "specialist" ? SPECIALIST_RECALL_BANK : IDENTITY_BANK;
   for (const bank of rawRecall) {
-    if (typeof bank !== "string" || !IDENTITY_BANK.test(bank)) {
-      return { state: "invalid", reason: `identity.recall_banks entry ${JSON.stringify(bank)} is not a lower-case bank id` };
+    if (typeof bank !== "string" || !bankPattern.test(bank)) {
+      return { state: "invalid", reason: mode === "specialist"
+        ? `identity.recall_banks entry ${JSON.stringify(bank)} is not a bank id ([A-Za-z0-9][A-Za-z0-9_-]*, at most 64 chars)`
+        : `identity.recall_banks entry ${JSON.stringify(bank)} is not a lower-case bank id` };
     }
     if (IDENTITY_RESERVED_BANKS.has(bank)) return { state: "invalid", reason: `identity.recall_banks may not name the shared fallback bank "${bank}"` };
     if (!recallBanks.includes(bank)) recallBanks.push(bank);

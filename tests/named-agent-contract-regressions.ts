@@ -23,6 +23,7 @@ import {
   resolveDeskPath,
   validateNamedAgent,
   validateNamedAgentSchema,
+  validateRoleDeclaration,
   type NamedAgentContract,
 } from "../packages/flume-hr/dist/index.js";
 
@@ -155,9 +156,23 @@ desk:
   }
   console.log("  ok: optional voice slug survives validation/resolution; invalid slugs and nonstrings refuse");
   assert.throws(() => validateNamedAgentSchema({ ...contract, memory: { write_bank: 'agent-other' } }), /write_bank/);
-  for (const bank of ['custom', 'hermes', 'Bad-Bank', '../escape']) {
-    assert.throws(() => validateNamedAgentSchema({ ...contract, memory: { ...contract.memory, recall_banks: [bank] } }), NamedAgentValidationError);
+  for (const bank of ['custom', 'hermes', 'Bad.Bank', '../escape', '-leading', '', 'x'.repeat(65), 42]) {
+    assert.throws(() => validateNamedAgentSchema({ ...contract, memory: { ...contract.memory, recall_banks: [bank as string] } }), (error: unknown) => {
+      assert.ok(error instanceof NamedAgentValidationError);
+      const expected = bank === 'custom' || bank === 'hermes' ? /identity\.recall_banks may not name the shared fallback bank/u
+        : bank === '' ? /fewer than 1 characters/u : bank === 42 ? /must be string/u : /identity\.recall_banks entry .*bank id/u;
+      assert.match((error as Error).message, expected);
+      return true;
+    });
   }
+  const exactCaseBanks = ['33GOD', 'AutomaticAI', 'infra', 'Bank_2'];
+  assert.deepEqual(validateNamedAgentSchema({ ...contract, memory: { ...contract.memory, recall_banks: exactCaseBanks } }).memory.recall_banks, exactCaseBanks);
+  for (const bank of ['33GOD', 'AutomaticAI', 'Bank_2']) {
+    assert.throws(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: [bank] } }, '33god-pm'), /identity\.recall_banks entry .*lower-case bank id/u);
+  }
+  assert.doesNotThrow(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: ['infra'] } }, '33god-pm'));
+  assert.throws(() => validateNamedAgentSchema({ ...contract, id: 'AutomaticAI' }), /id.*pattern/u);
+  assert.throws(() => validateNamedAgentSchema({ ...contract, identity: { name: '33GOD' } }), /identity.name.*pattern/u);
   const fifteen = Array.from({ length: 15 }, (_, i) => `domain-${i}`);
   assert.doesNotThrow(() => validateNamedAgentSchema({ ...contract, memory: { ...contract.memory, recall_banks: fifteen } }));
   assert.throws(() => validateNamedAgentSchema({ ...contract, memory: { ...contract.memory, recall_banks: [...fifteen, 'one-too-many'] } }), NamedAgentValidationError);

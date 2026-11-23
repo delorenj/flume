@@ -32,13 +32,32 @@ async function fixture(label,homeCatalog=false){
   return {dir,home,fleet,catalog,bin,registry,definition,desk,profile,contract,env,run,json,inspect,save:()=>writeFileSync(definition,YAML.stringify(contract))};
 }
 try{
-  const f=await fixture('converge');const fleetBase=readFileSync(join(f.fleet,'config.yaml'));const previewTree=tree(f.home);assert.ok(f.json(f.run(['hire','--definition',f.definition,'--dry-run','--json'])).ok);assert.deepEqual(tree(f.home),previewTree);
+  const banks=await fixture('exact-case-bank-preview');
+  banks.contract.memory.recall_banks=['33GOD','AutomaticAI','infra'];banks.save();
+  const pristine={home:tree(banks.home),catalog:tree(banks.catalog),definition:tree(banks.definition)};
+  const preview=banks.json(banks.run(['hire','--definition',banks.definition,'--dry-run','--json']));
+  assert.equal(preview.dryRun,true);assert.deepEqual(preview.projection.recall_banks,['agent-specialist','33GOD','AutomaticAI','infra']);
+  assert.deepEqual({home:tree(banks.home),catalog:tree(banks.catalog),definition:tree(banks.definition)},pristine);
+  assert.equal(existsSync(banks.desk),false);assert.equal(existsSync(banks.profile),false);
+  pass('synthetic hire preview retains exact-case Hindsight bank IDs and leaves fleet, desk, profile and catalog untouched');
+  for(const [label,bank,needle] of [['punctuation','Bad.Bank',/identity\.recall_banks entry .*bank id/u],['path','../escape',/identity\.recall_banks entry .*bank id/u],['length','x'.repeat(65),/at most 64 chars/u]]){
+    const invalid=await fixture(`bank-${label}`);invalid.contract.memory.recall_banks=[bank];invalid.save();
+    const before={home:tree(invalid.home),catalog:tree(invalid.catalog),definition:tree(invalid.definition)};
+    const refused=invalid.run(['hire','--definition',invalid.definition,'--dry-run','--json']);
+    assert.notEqual(refused.status,0);assert.match(refused.stdout+refused.stderr,needle);
+    assert.deepEqual({home:tree(invalid.home),catalog:tree(invalid.catalog),definition:tree(invalid.definition)},before);
+    assert.equal(existsSync(invalid.desk),false);assert.equal(existsSync(invalid.profile),false);
+  }
+  pass('synthetic hire previews refuse malformed bank IDs with accurate errors and no fleet, desk or catalog mutation');
+  const f=await fixture('converge');f.contract.memory.recall_banks=['infra','33GOD','AutomaticAI'];f.save();const fleetBase=readFileSync(join(f.fleet,'config.yaml'));const previewTree=tree(f.home);assert.ok(f.json(f.run(['hire','--definition',f.definition,'--dry-run','--json'])).ok);assert.deepEqual(tree(f.home),previewTree);
   const result=f.json(f.run(['hire','--definition',f.definition,'--json']));assert.ok(result.changed);assert.deepEqual(result.skills,['alpha']);
   const config=YAML.parse(readFileSync(join(f.profile,'config.yaml'),'utf8'));assert.deepEqual(config.dashboard,{enabled:false,basic_auth:{enabled:false,secret:''},theme:'preserve'});assert.deepEqual(readFileSync(join(f.fleet,'config.yaml')),fleetBase);
   for(const file of ['config.yaml','config.delta.yaml','specialist-projection.json','profile.yaml','SOUL.md','hindsight/config.json'])assert.equal(readFileSync(join(f.profile,file),'utf8').includes('fixture-dashboard-value'),false);
   pass('public dry-run and hire clear inherited dashboard auth without copying its secret or changing fleet base');
   const row=YAML.parse(readFileSync(f.registry,'utf8')).agents.specialist;assert.equal(row.employment,'portable-specialist');assert.equal(row.repo,undefined);assert.equal(row.project_path,undefined);assert.deepEqual(row.bloodbank,{enabled:true,gateway_scope:'fleet',target_agent_id:'specialist'});
-  assert.equal(readFileSync(join(f.desk,'agent.yaml'),'utf8'),readFileSync(f.definition,'utf8'));assert.ok(lstatSync(f.profile).isDirectory());assert.equal(existsSync(join(f.profile,'.agents')),false);assert.deepEqual(YAML.parse(readFileSync(join(f.profile,'config.yaml'),'utf8')).skills.external_dirs,[]);assert.equal(readlinkSync(join(f.profile,'skills/alpha')),join(f.catalog,'all-skills/alpha'));assert.deepEqual(result.recall_banks,['agent-specialist','infra']);
+  assert.equal(readFileSync(join(f.desk,'agent.yaml'),'utf8'),readFileSync(f.definition,'utf8'));assert.ok(lstatSync(f.profile).isDirectory());assert.equal(existsSync(join(f.profile,'.agents')),false);assert.deepEqual(YAML.parse(readFileSync(join(f.profile,'config.yaml'),'utf8')).skills.external_dirs,[]);assert.equal(readlinkSync(join(f.profile,'skills/alpha')),join(f.catalog,'all-skills/alpha'));assert.deepEqual(result.recall_banks,['agent-specialist','infra','33GOD','AutomaticAI']);
+  assert.deepEqual(YAML.parse(readFileSync(join(f.profile,'profile.yaml'),'utf8')).hindsight.recall_banks,result.recall_banks);
+  assert.match(readFileSync(join(f.profile,'SOUL.md'),'utf8'),/Recall scope \(only these banks\): agent-specialist, infra, 33GOD, AutomaticAI\./u);
   // The pinned template (hermes-agent 1c20c5f) inherits shared global skill
   // selection in specialist profiles: Hermes itself never reads the key
   // (external_dirs: [] plus project_discovery: false keep discovery strict),

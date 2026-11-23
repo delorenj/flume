@@ -96,15 +96,15 @@ function structural(input: unknown, validate: typeof validateNamed): Record<stri
   }
   return parsed as Record<string, any>;
 }
-function semanticIdentity(identity: unknown, post: string, profile: string): void {
-  const result = readRoleIdentity(YAML.stringify({identity}), post, profile);
+function semanticIdentity(identity: unknown, post: string, profile: string, mode: "role" | "specialist" = "role"): void {
+  const result = readRoleIdentity(YAML.stringify({identity}), post, profile, mode);
   if (result.state === "invalid") throw new NamedAgentValidationError(result.reason);
 }
 export function validateNamedAgentSchema(input: unknown): NamedAgentContract {
   const contract = structural(input, validateNamed) as NamedAgentContract;
   if (contract.identity && contract.identity.name !== contract.id) throw new NamedAgentValidationError("identity.name must equal id");
-  semanticIdentity({name: contract.id, ...contract.memory}, "", "");
-  if (contract.identity) semanticIdentity(contract.identity, "", "");
+  semanticIdentity({name: contract.id, ...contract.memory}, "", "", "specialist");
+  if (contract.identity) semanticIdentity(contract.identity, "", "", "specialist");
   if (contract.company_identity) validateCompanyIdentity(contract.company_identity);
   return contract;
 }
