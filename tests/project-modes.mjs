@@ -2,12 +2,12 @@
 // (cadence precedence, retune on a mode switch, job budget and name), the polish
 // metrics in status, crank, the audit rule and the `flume mode` command group.
 //
-// Everything runs the REAL built dist in a subprocess against a constructed fleet in /tmp (never the
+// Everything runs the REAL built dist in a subprocess against a constructed fleet under TMPDIR (never the
 // live ~/.hermes): the registry, profile, repo and jobs store are fixtures; `candybar`, `pj` and
 // Hermes' Python are the stand-ins in tests/helpers.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 
@@ -17,7 +17,9 @@ if (!existsSync(CLI)) {
   console.error("SKIP project-modes: dist/ is not built (npm run build)");
   process.exit(0);
 }
-const work = mkdtempSync("/tmp/flume-modes-");
+// All disposable state stays under the active profile's scratch root, never a real desk or schedule.
+assert.ok(process.env.TMPDIR, "set TMPDIR to a disposable scratch directory");
+const work = mkdtempSync(join(process.env.TMPDIR, "flume-modes-"));
 let failures = 0;
 let count = 0;
 const check = async (name, fn) => {
@@ -32,7 +34,11 @@ const state = join(work, "candybar-state.json");
 const profile = join(fleet, "profiles", "demo-pm");
 const roleDir = join(repo, "agents", "hermes", "pm");
 for (const dir of [home, fleet, profile, join(roleDir, ".scripts"), join(repo, ".candybars")]) mkdirSync(dir, { recursive: true });
-writeFileSync(join(roleDir, ".scripts", "launch-pass.py"), "#!/usr/bin/env python3\n");
+const driver = join(roleDir, ".scripts", "launch-pass.py");
+const currentDriver = join(ROOT, "agents", "hermes", "pm", ".scripts", "launch-pass.py");
+const oldDriver = join(ROOT, "tests", "helpers", "launch-pass-legacy.py");
+const deployedToltDriver = process.env.FLUME_TOLT_DRIVER_FIXTURE;
+copyFileSync(currentDriver, driver);
 writeFileSync(join(roleDir, ".scripts", "polish-pass.prompt.md"), "# polish pass\n");
 mkdirSync(join(repo, ".git"));
 
@@ -68,6 +74,74 @@ const jobs = () => JSON.parse(readFileSync(jobsPath, "utf8")).jobs;
 const cbState = () => (existsSync(state) ? JSON.parse(readFileSync(state, "utf8")) : {});
 const manifestPath = join(repo, ".candybars", "demo-pm-launch-pass.candybar.toml");
 const metricsPath = join(roleDir, "runtime", "polish-metrics.json");
+
+await check("mixed-version desk: old launch-only driver plus new polish prompt refuses before ANY mutation; launch still works", () => {
+  declarePolish();
+  copyFileSync(oldDriver, driver);
+  const before = {
+    wrappers: [existsSync(join(profile, "scripts", "launch-monitor.sh")), existsSync(join(profile, "scripts", "launch-brief.sh"))],
+    jobs: existsSync(jobsPath), manifest: existsSync(manifestPath), candybar: existsSync(state),
+  };
+  for (const command of ["launch", "mode"]) {
+    for (const flags of [[], ["--dry-run"]]) {
+      const refused = json([command, "enable", repo, ...flags]);
+      assert.equal(refused.status, 1, refused.out + refused.err);
+      assert.deepEqual(refused.doc.actions, []);
+      assert.equal(refused.doc.changes, 0);
+      assert.match(refused.doc.error, /predates polish mode.*driver --check did not report active polish/);
+    }
+  }
+  const status = json(["mode", "status", repo]);
+  assert.equal(status.doc.driverCompatibility.supported, false);
+  assert.match(status.doc.problems.join("\n"), /deployed launch-pass.py cannot run polish/);
+  assert.equal(json(["audit", repo, "--rules", "hermes.launch-mode"]).doc.rules[0].fixable, false);
+  const rem = json(["remediate", "hermes.launch-mode", repo]);
+  assert.equal(rem.doc.results?.[0]?.status ?? rem.doc.rules?.[0]?.status, "blocked", JSON.stringify(rem.doc));
+  assert.deepEqual({
+    wrappers: [existsSync(join(profile, "scripts", "launch-monitor.sh")), existsSync(join(profile, "scripts", "launch-brief.sh"))],
+    jobs: existsSync(jobsPath), manifest: existsSync(manifestPath), candybar: existsSync(state),
+  }, before);
+  assert.equal(existsSync(join(work, "pj.log")), false, "crank not touched");
+  declare("mode: launch\ndeclared: 2026-11-27\nsource: test\n");
+  assert.equal(json(["mode", "enable", repo, "--dry-run"]).doc.ok, true, "launch does not require polish support");
+  assert.equal(json(["mode", "status", repo]).doc.driverCompatibility, null, "launch has no polish compatibility claim");
+  assert.equal(json(["audit", repo, "--rules", "hermes.launch-mode"]).doc.rules[0].fixable, true, "launch audit does not probe polish");
+  copyFileSync(currentDriver, driver);
+  declarePolish();
+});
+
+await check("optional read-only TOLT deployed-driver reproduction against disposable repo", () => {
+  if (!deployedToltDriver) return;
+  assert.ok(existsSync(deployedToltDriver), "TOLT driver fixture was requested but not found");
+  declarePolish();
+  copyFileSync(deployedToltDriver, driver);
+  const refused = json(["mode", "enable", repo]);
+  assert.equal(refused.status, 1);
+  assert.match(refused.doc.error, /predates polish mode/);
+  assert.equal(json(["mode", "status", repo]).doc.driverCompatibility.supported, false);
+  assert.equal(existsSync(jobsPath), false);
+  assert.equal(existsSync(manifestPath), false);
+  assert.equal(existsSync(state), false);
+  assert.equal(existsSync(join(profile, "scripts", "launch-monitor.sh")), false);
+  assert.equal(existsSync(join(work, "pj.log")), false);
+  copyFileSync(currentDriver, driver);
+});
+
+await check("unreadable/ambiguous --check fails closed even with a new prompt; compatible driver may enable", () => {
+  writeFileSync(driver, "print('not json')\n");
+  const malformed = json(["mode", "enable", repo]);
+  assert.equal(malformed.status, 1);
+  assert.match(malformed.doc.error, /driver --check did not report active polish/);
+  writeFileSync(driver, "raise RuntimeError('broken')\n");
+  const broken = json(["mode", "enable", repo]);
+  assert.equal(broken.status, 1);
+  assert.match(broken.doc.error, /driver --check failed/);
+  writeFileSync(driver, "import json\nprint(json.dumps({'path':'/wrong/.launch.yaml','mode':'polish','active':True,'error':''}))\n");
+  const fake = json(["mode", "enable", repo]);
+  assert.equal(fake.status, 1);
+  assert.match(fake.doc.error, /driver --check did not report active polish/);
+  copyFileSync(currentDriver, driver);
+});
 
 await check("declaration parsing: polish block fields, lowercase, steady alias, absent, unknown mode, broken cadence", () => {
   declarePolish("polish:\n  focus: [UX, Physics]\n  qa: [\"mise run qa:explore\"]\n  wip: 6\n  cadence: \"*/10 * * * *\"\n  todo_depth: 12\n");
@@ -237,13 +311,16 @@ await check("flume mode status|enable|disable drive the same machinery; enable s
   assert.match(flume(["mode", "status", repo]).out, /\(mode: develop\)/, "the text status names the mode");
 });
 
-await check("polish enable refuses a desk scaffolded before polish mode (its driver would read polish as develop)", () => {
+await check("new driver with absent prompt is driver-compatible but refuses an incomplete role scaffold", () => {
   declarePolish();
   const prompt = join(roleDir, ".scripts", "polish-pass.prompt.md");
   rmSync(prompt);
+  const status = json(["mode", "status", repo]);
+  assert.equal(status.doc.driverCompatibility.supported, true);
+  assert.match(status.doc.problems.join("\n"), /polish-pass.prompt.md missing/);
   const refused = json(["mode", "enable", repo, "--dry-run"]);
   assert.equal(refused.status, 1);
-  assert.match(refused.doc.error, /predates polish mode .*flume remediate hermes\.pm-scaffold .* --scripts-only/);
+  assert.match(refused.doc.error, /polish-pass.prompt.md is missing/);
   writeFileSync(prompt, "# polish pass\n");
 });
 
