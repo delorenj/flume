@@ -150,6 +150,10 @@ personas:
     title: "Director of Product Monetization & Creative Product Engineering"
     expertise: [ monetization-register, product-strategy, pricing-hypotheses, demand-validation, creative-product-concepts ]
 
+  arnold-communications:
+    title: "Director of Communications"
+    expertise: [ internal-communications, developer-journal, pm-rollups, asks-ledger ]
+
 # Departments, in display order. manager + members are agent_ids. A manager is
 # rendered first inside its department; members follow in the order listed.
 departments:
@@ -282,6 +286,12 @@ departments:
     name: "Marketing & Public Experience"
     order: 12
     manager: peggy-olson
+    members: []
+
+  - id: communications
+    name: "Communications"
+    order: 13
+    manager: arnold-communications
     members: []
 
 # Reporting lines INSIDE a department: agent_id -> the agent_id it reports to. The
