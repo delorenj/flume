@@ -209,7 +209,7 @@ startup. The safe migration is:
    variable name while logs/output do not expose its value.
 
 Do not migrate or display a live secret as an incidental part of a deployment.
-That is a separate, approval-gated operation. The 1Password authentication
+That is a separate, approval-gated operation. The DeLoSecrets authentication
 credential itself must likewise come from the existing secret manager/runtime
 injection path, never a newly written plaintext file.
 
@@ -221,7 +221,7 @@ private-remote force rewriting require explicit authorization.
 
 Secret **values** may enter a validation command only through a pipe, anonymous
 file descriptor, or the validating process's memory. Never put one in curl
-arguments or export it to unrelated child processes. A transient 1Password
+arguments or export it to unrelated child processes. A transient DeLoSecrets
 validation failure must preserve the previously valid `op://` reference and
 its success marker; it must not write a failed candidate or erase known-good
 state. A later healthy rerun must retry and converge without manual cleanup.

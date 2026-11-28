@@ -31,7 +31,7 @@
  *   host_config:                        # values for ~/.config/hermes-agent-template/config.toml
  *     fleet: { runtime_scaffold_dir: ~/code/..., vox_url: https://..., onepassword_vault: ... }
  *     plane: { base: http://plane.local, workspace: ... }
- *   vault:                              # the 1Password vault every flume-composed op:// reference names
+ *   vault:                              # the DeLoSecrets vault every flume-composed op:// reference names
  *     name: SomeVault
  *     gateway_tokens_item: <item id>
  *   gateway:                            # what `hermes.gateway-routing` holds the fleet config to

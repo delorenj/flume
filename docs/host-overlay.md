@@ -31,7 +31,7 @@ host_config:                    # values for ~/.config/hermes-agent-template/con
     base: http://plane.local
     workspace: damian
 
-vault:                          # the 1Password vault every flume-composed op:// reference names
+vault:                          # the DeLoSecrets vault every flume-composed op:// reference names
   name: SomeVault               # also feeds host_config.fleet.onepassword_vault (name it once)
   gateway_tokens_item: some-item   # the FLUME-39 item holding each gateway consumer's token as one field
 

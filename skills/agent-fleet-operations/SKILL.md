@@ -71,7 +71,7 @@ employee, run its own marker-guarded steps from the role dir instead, then
 ```bash
 cd <repo>/agents/hermes/pm
 SKIP_TELEGRAM=1 bash .scripts/30-telegram.sh   # record the channel as deferred (or omit SKIP_* to wire a token; it prompts)
-# a bot token already in 1Password is ADOPTED, not pasted (no second vault item):
+# a bot token already in DeLoSecrets is ADOPTED, not pasted (no second vault item):
 #   TELEGRAM_BOT_TOKEN_REF=op://DeLoSecrets/<item-uuid>/<field> TELEGRAM_ALLOWED_USERS=<id> bash .scripts/30-telegram.sh
 bash .scripts/70-systemd.sh                     # retire leftover per-agent units, ask the host gateway to serve the profile, record service_state.gateway active|deferred|error (template f8da8f0+)
 bash .scripts/80-registry.sh                    # project the row
@@ -469,7 +469,7 @@ monitor hash matches and the agent never starts. Recipe and measurements:
   | `hermes.fleet-config` | host | fleet base: `tts.provider: vox`, a `hooks:` block with all four events calling the canonical publisher `~/.agents/hooks/bb-hook --cli hermes --native <event>` (bloodbank `hooks.master.json`; `publish.py` is a legacy forwarder), `memory.provider` set, `memory` absent from `agent.disabled_toolsets` |
   | `hermes.bloodbank-toolsets` | host | base `platform_toolsets.bloodbank` carries delegation, terminal, file, skills and `timeouts.tools.{sequential_call,concurrent_batch}` is ≥ 900 s (or 0); every routable PM's generated config does too; no routable non-PM employee has delegation, terminal or file |
   | `hermes.gateway-routing` | host | ALL inference routes through the AutomaticAI gateway, in the base and every member's generated config (members that only inherit a broken base are folded into one count): `model.provider` is `automaticai`/`custom:automaticai` with an `automaticai/<account>/<model>` `model.default` and no non-gateway `model.base_url`; every auxiliary task (vision, web_extract, compression, skills_hub, approval, mcp, title_generation, memory_query_rewrite, tts_audio_tags, triage_specifier, kanban_decomposer, profile_describer, goal_judge, curator, monitor, background_review, moa_reference, moa_aggregator, kanban_estimator) is either pinned to the gateway or follows the main model (absent, `auto` or `main`) -- the owner's design, compliant only when `model.provider` is on the gateway AND `auxiliary.free_only: true` AND `auxiliary.discovery: false` (fork key, default true; without it a failed call falls through OpenRouter/Nous/direct-key discovery, which is how helpers reached direct Gemini, z.ai and Kimi), and the finding names the missing key; `auxiliary.discovery: false` is required even when every task is pinned (a pinned task re-walks discovery when its fallback hits a stale credential); every `auxiliary.<task>.fallback_chain` entry is a gateway route; `auxiliary.free_only: true` (no hidden paid OpenRouter lane); every enabled MoA preset's references and aggregator are gateway routes, read after Hermes' `load_config` deep-merges config.yaml over its built-in `moa.presets.default` (an absent `moa` block, a presets map without `default`, or the legacy flat shape all leave that stock openrouter/openai-codex preset enabled; only `moa.presets.default.enabled: false` or gateway slots in it turn it off; a slot with no provider is filled from the stock slot); of the auxiliary tasks only `title_generation` honors `enabled: false`; `fallback_providers`/`fallback_model` stay on the gateway; `providers.automaticai` with `key_env` and an explicit `extra_body.reasoning_effort`, `delegation.provider: automaticai` with a canonical route, no `delegation.base_url`/`api_key`, the key variable mapped to an `op://` reference |
-  | `hermes.dotenv-no-op-refs` | host | neither `~/.hermes/.env` nor any profile `.env` that is its own file holds a literal `op://` value (names only are reported). Hermes reloads `.env` with `override=True` on every import while the 1Password source applies once, so the literal reference is sent as the key (401). `flume remediate hermes.dotenv-no-op-refs` deletes the lines already mapped to the identical reference in that config's `secrets.onepassword.env`; unmapped or conflicting ones need the operator to map them first |
+  | `hermes.dotenv-no-op-refs` | host | neither `~/.hermes/.env` nor any profile `.env` that is its own file holds a literal `op://` value (names only are reported). Hermes reloads `.env` with `override=True` on every import while the DeLoSecrets source applies once, so the literal reference is sent as the key (401). `flume remediate hermes.dotenv-no-op-refs` deletes the lines already mapped to the identical reference in that config's `secrets.onepassword.env`; unmapped or conflicting ones need the operator to map them first |
   | `hermes.wake-word-session` | host | an enabled `wake_word` in the base or any member config sets `start_new_session: false`; otherwise every wake (false triggers too) calls `new_session(silent=True)`, which resets the model to `model.default` and silently undoes a `/model` switch |
   | `hermes.skillex-resync` | host | with at least one Skillex-only desk present, the trigger `skillex-hermes-resync.path` is installed, enabled and active (a path unit that tripped its trigger limit is `failed` and has stopped watching the catalog), the periodic fallback is the Candybar `skillex-hermes-resync` (`7,22,37,52 * * * *`, firing `skillex-hermes-resync.service`), `~/.local/state/skillex/hermes-resync.last.json` (schema 1) records a run that finished within 2 h, and that run left no desk `refused` or `error`. `skillex-hermes-resync.timer` is retired (Candybar took the schedule); its absence is correct. At flume 1b75896 the rule still lists the `.timer` among required units, so a "timer missing" finding is the stale rule, never a reason to reinstall the timer. The finding names `~/code/skillex/scripts/install-hermes-resync.sh install` for the units and the cutover for a refused desk. It passes quietly when no strict desk exists and is not auto-fixable (host install state: `flume remediate hermes.skillex-resync` is blocked with the same instructions) |
   | `hermes.delta-list-override` | host | no delta replaces a fleet-base list |
@@ -542,7 +542,7 @@ monitor hash matches and the agent never starts. Recipe and measurements:
   and open `https://t.me/<handle>`. A 401, plus a t.me page with no bot title,
   means the bot was deleted. Only the operator can mint a new one (BotFather
   `/newbot`). Then run `bash .scripts/30-telegram.sh` (it prompts for the token
-  and stages it in 1Password), followed by `70-systemd.sh` and `80-registry.sh`.
+  and stages it in DeLoSecrets), followed by `70-systemd.sh` and `80-registry.sh`.
   When the operator already vaulted the new token, adopt it by reference instead
   of pasting it: `TELEGRAM_BOT_TOKEN_REF=op://DeLoSecrets/<item-uuid>/<field>
   TELEGRAM_ALLOWED_USERS=<operator id> bash .scripts/30-telegram.sh` (template
@@ -619,9 +619,9 @@ monitor hash matches and the agent never starts. Recipe and measurements:
   and process-verification boundary. Every `op` on this host is the
   `~/.local/bin/op` wrapper (generated by zshyzsh `op-token-sync`): it caches
   `read`, `item get`, `inject` and `run` in Redis (fresh 24h, stale value served
-  when 1Password errors or rate-limits, falls through to the real op when Redis
+  when DeLoSecrets errors or rate-limits, falls through to the real op when Redis
   is down). `op-cache stats|flush <ref>|disable`; `OP_CACHE=off op ...` bypasses
-  one call, which is the only honest way to test that 1Password itself answers.
+  one call, which is the only honest way to test that DeLoSecrets itself answers.
 - A clean working tree or rewritten branch tip does not prove a leaked secret is
   gone. Eradication must cover live text/database/cache state, the Git index and
   reachable refs, local reflogs/unreachable objects, and fetched remote-reachable
@@ -746,7 +746,7 @@ as a turn on the `bloodbank` platform. The toolsets that turn gets come from
     a desk without one inherits the fleet token. `scripts/gateway-member-tokens.py`
     mints the tokens and writes those lines (`--apply --render`; dry run by default; it
     verifies its own delta edits and never restarts anything).
-  - **Restart to pick up a new key.** Secrets are applied at process start (`1Password:
+  - **Restart to pick up a new key.** Secrets are applied at process start (`DeLoSecrets:
     applied N secrets` in `logs/gateway.systemd.log`; `/proc/<pid>/environ` will not
     show it). The host gateway hydrates each profile's secrets once per process, for
     the Bloodbank lane and the chat adapters alike, so a token changed in a delta

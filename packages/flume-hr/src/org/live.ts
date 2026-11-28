@@ -35,8 +35,8 @@ const REDIS_CONCURRENCY = 8;
  * Concurrency for `px`: deliberately low.
  *
  * Every `px` invocation that does not inherit `PLANE_API_KEY` resolves
- * `op://DeLoSecrets/Plane/Main/apiKey` by spawning the 1Password CLI. Ten of
- * those at once earns a 1Password rate-limit, which `px` then reports as a
+ * `op://DeLoSecrets/Plane/Main/apiKey` by spawning the `op` CLI. Ten of
+ * those at once earns a DeLoSecrets rate-limit, which `px` then reports as a
  * credential failure -- a false "your token is bad" that costs an afternoon.
  * Two at a time, and an operator who exports `PLANE_API_KEY` (inherited through
  * `probeEnv`) skips `op` entirely.
@@ -406,7 +406,7 @@ export interface ReadTicketsOptions {
    * Extra environment for the `px` children, merged over `probeEnv()`.
    *
    * The one worth setting is `PLANE_API_KEY`: with it, `px` never shells out to
-   * the 1Password CLI, which is both faster and the difference between reading
+   * the `op` CLI, which is both faster and the difference between reading
    * 10 boards and being rate-limited halfway through.
    */
   env?: NodeJS.ProcessEnv;

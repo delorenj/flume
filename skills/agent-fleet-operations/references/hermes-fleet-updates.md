@@ -305,7 +305,7 @@ scripts/run_tests.sh tests/hermes_cli/test_config.py tests/hermes_cli/test_profi
   approval-gated operation.
 - Secret values may enter validation only through a pipe, anonymous FD, or the
   validating process's memory, never curl argv or unrelated child
-  environments. A transient 1Password validation failure preserves the last
+  environments. A transient DeLoSecrets validation failure preserves the last
   valid reference and marker so a healthy rerun can recover.
 - A clean tip is not secret-eradication proof. Use
   [secret-migration.md](secret-migration.md) for current files/databases/caches,

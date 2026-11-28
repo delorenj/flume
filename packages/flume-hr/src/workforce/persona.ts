@@ -47,7 +47,7 @@ const DIRECTIVES_MAX = 64;
 /** Surfaces this command does not own. Reported, never silently "synced". */
 const UNMANAGED_SURFACES: Array<{ surface: string; detail: string }> = [
   { surface: "provider_display_names", detail: "GitHub App name and Plane user display name are provider-side profile settings; change them at the provider and re-verify with flume identity adopt-actor where applicable" },
-  { surface: "vault_item_label", detail: "1Password item titles (hermes-<id>, member tokens) name the credential, not the person; rename them in the vault if wanted" },
+  { surface: "vault_item_label", detail: "DeLoSecrets item titles (hermes-<id>, member tokens) name the credential, not the person; rename them in the vault if wanted" },
   { surface: "mailbox", detail: `${"the"} @agents.delo.sh address follows the immutable company handle; persona never readdresses mail` },
   { surface: "avatar", detail: "chat avatars are per-platform uploads; flume holds none" },
   { surface: "external_slack", detail: "external Slack workspace display names are per-workspace profiles flume does not manage" },

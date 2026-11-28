@@ -4,7 +4,7 @@
 // in a tracked role.yaml, so it was the first host's value on every machine that pulled the code:
 //
 //   * hermes.gateway-routing hardcoded the `automaticai` provider, its host and its twelve curated routes;
-//   * the host template config hardcoded the runtime scaffold path, the 1Password vault and the vox URL;
+//   * the host template config hardcoded the runtime scaffold path, the DeLoSecrets vault and the vox URL;
 //   * every flume-composed op:// reference named the first host's vault;
 //   * a tracked role.yaml carries its owner's ticket lane names, so a lane name that does not exist on another host's
 //     board silently lands a transition somewhere wrong. (Krebs lifecycle v2: the lanes are the five stock ones;

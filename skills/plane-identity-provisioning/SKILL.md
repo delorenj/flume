@@ -39,7 +39,7 @@ probes behind every claim here — re-run them before trusting this file, it wil
 
 ```bash
 ego-browser doctor        # all 6 checks must pass; this is the Mac bridge
-OP_CACHE=off op read "op://DeLoSecrets/Plane/Main/apiKey" >/dev/null   # 1Password must not be rate-limited
+OP_CACHE=off op read "op://DeLoSecrets/Plane/Main/apiKey" >/dev/null   # DeLoSecrets must not be rate-limited
 ```
 
 `OP_CACHE=off` matters: the host `op` wrapper serves cached reads (and stale ones
@@ -59,7 +59,7 @@ checks for its own prior result first, so a re-run after a failure resumes rathe
 | 3 | create the Plane account | **ego-browser** | sign-in succeeds ⇒ account exists |
 | 4 | add to the `33god` workspace | Plane REST | already in `members/` |
 | 5 | mint the API token | **ego-browser** | existing token named `hermes:<agent>` |
-| 6 | store password + token | 1Password | field already set |
+| 6 | store password + token | DeLoSecrets | field already set |
 | 7 | write the registry row | `flume iam` | `plane.key_ref` already present |
 
 ### Never do these

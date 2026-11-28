@@ -2324,7 +2324,7 @@ interface DotenvClassified {
   conflicting: DotenvOpRef[];
   /** Not mapped at all: the reference has to move before the line can go. */
   unmapped: DotenvOpRef[];
-  /** Whether the effective config's 1Password source is on (Hermes: enabled is True). */
+  /** Whether the effective config's DeLoSecrets source is on (Hermes: enabled is True). */
   sourceEnabled: boolean;
 }
 
@@ -4203,7 +4203,7 @@ return [
     //
     // load_hermes_dotenv() runs at import time from several modules (hermes_cli/
     // main.py, cli.py, run_agent.py), and every call reloads <home>/.env with
-    // override=True -- but the 1Password source is applied only once per
+    // override=True -- but the DeLoSecrets source is applied only once per
     // HERMES_HOME (the _APPLIED_HOMES guard). The second import therefore puts
     // the literal "op://..." string back over the resolved secret, and Kimi,
     // OpenRouter and GLM answer 401 ("API Key appears to be invalid", "Missing
@@ -4258,7 +4258,7 @@ return [
           : `${variables} literal op:// value(s) in ${classified.length} .env file(s): every import after the first re-applies them over the resolved secrets, and the literal reference is sent as the key`,
         details,
         // Only the redundant lines (mapped to the identical reference, with the
-        // 1Password source on) are corrected automatically: deleting them loses
+        // DeLoSecrets source on) are corrected automatically: deleting them loses
         // nothing. Moving a reference into config, or choosing between two, is
         // an operator decision.
         fixable,

@@ -5,7 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
  *
  * Every step used to be a `spawnSync` under a clack spinner. A synchronous
  * child blocks the event loop, so the spinner froze on its first frame and a
- * silent child (Copier tasks, a Plane call, a 1Password read) looked exactly
+ * silent child (Copier tasks, a Plane call, a DeLoSecrets read) looked exactly
  * like a hang, for as long as it took, with no bound. This runner keeps the
  * loop alive so the operator sees a heartbeat, and bounds every unattended
  * child so a wedged one fails the step instead of the session.

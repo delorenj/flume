@@ -3,7 +3,7 @@
 // `flume identity provision <employee>` turns enrollment (a local subject and
 // address) into live company accounts: a Cloudflare Access service token, the
 // Email Routing rule and mailbox-allowlist projection for the employee's
-// address, and the 1Password identity item that holds the secrets. Preview is
+// address, and the DeLoSecrets identity item that holds the secrets. Preview is
 // the default; --apply performs the mutations. Every step is idempotent: a
 // second apply is a no-op, and a foreign resource with a colliding name is a
 // blocker, never a clobber.
@@ -90,7 +90,7 @@ function receipt(line: Record<string, unknown>): void {
 }
 
 // ---------------------------------------------------------------------------
-// 1Password: op CLI. Secrets pass through argv to `op` only; nothing is logged.
+// DeLoSecrets: op CLI. Secrets pass through argv to `op` only; nothing is logged.
 // ---------------------------------------------------------------------------
 
 export function op(args: string[], input?: string): { ok: boolean; stdout: string; stderr: string; uncertain?: boolean } {
@@ -453,7 +453,7 @@ function planVaultItem(config: ProvisioningConfig, block: NonNullable<IdentityDe
   }
   if (existing) return { plan: { action: "no-op", detail: `vault item "${existing.title}" (${existing.id}) exists`, refs: { item_id: existing.id } }, apply: async () => ({ action: "no-op", detail: "vault item exists", refs: { item_id: existing.id } }) };
   return {
-    plan: { action: "create", detail: `1Password identity item "${block.handle}" in ${vault}` },
+    plan: { action: "create", detail: `DeLoSecrets identity item "${block.handle}" in ${vault}` },
     apply: async () => {
       const item = opItemCreate(block.handle, block.email, vault);
       receipt({ capability: "vault-item", employee: block.handle, action: "created", item_id: item.id });

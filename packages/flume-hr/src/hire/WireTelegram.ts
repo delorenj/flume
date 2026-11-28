@@ -15,7 +15,7 @@ import { HostOverlayError, hostVaultName } from "../kernel/host-overlay";
  *   1. $TELEGRAM_BOT_TOKEN
  *   2. op://<this host's vault>/<vaultTitle>/token (kernel/host-overlay.ts; DeLoSecrets unless the overlay names another)
  *   3. BotFather walkthrough + clack secret prompt, then offer to persist
- *      back to 1Password so future runs skip the prompt entirely.
+ *      back to DeLoSecrets so future runs skip the prompt entirely.
  *
  * The vault item is per-bot (Telegram-Hermes-<repo>-<role>) because each
  * bot has its own token — unlike WireEmail's shared CF account credential.
@@ -114,7 +114,7 @@ export class WireTelegram extends Command {
           { stdio: "inherit", timeout: 30_000 }
         );
         if (create.status !== 0) {
-          p.log.warn("Could not store in 1Password — token is still set for this run.");
+          p.log.warn("Could not store in DeLoSecrets — token is still set for this run.");
         }
       }
     }

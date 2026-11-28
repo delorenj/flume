@@ -4,7 +4,7 @@
 #
 #   provision-plane-identity.sh <agent-id> [--dry-run]
 #
-# Secrets NEVER touch disk or the audit log. Password and token go straight into 1Password;
+# Secrets NEVER touch disk or the audit log. Password and token go straight into DeLoSecrets;
 # the agent registry receives only the op:// reference.
 set -euo pipefail
 
@@ -26,11 +26,11 @@ die()  { printf 'FATAL: %s\n' "$*" >&2; exit 1; }
 run()  { if (( DRY )); then log "DRY-RUN: would $*"; else "$@"; fi; }
 
 command -v ego-browser >/dev/null || die "ego-browser not on PATH (the Mac bridge)"
-command -v op          >/dev/null || die "1Password CLI not on PATH"
+command -v op          >/dev/null || die "op CLI not on PATH"
 
 # A rate-limited vault makes every later step fail as if the credential were wrong.
 op read "op://DeLoSecrets/Plane/Main/apiKey" >/dev/null 2>&1 \
-  || die "1Password is unreachable or rate-limited — stop and wait it out (see SKILL.md)"
+  || die "DeLoSecrets is unreachable or rate-limited — stop and wait it out (see SKILL.md)"
 ego-browser doctor >/dev/null 2>&1 || die "ego-browser bridge is down — run 'ego-browser doctor'"
 
 PLANE_KEY="$(op read 'op://DeLoSecrets/Plane/Main/apiKey')"
@@ -105,7 +105,7 @@ print(json.dumps({'name':f'hermes:{sys.argv[1]}','enabled':True,'priority':100,
 fi
 
 # ── 2. password ─────────────────────────────────────────────────────────────────
-step 2 "password into 1Password (never to disk)"
+step 2 "password into DeLoSecrets (never to disk)"
 # --vault is MANDATORY for a service account: `op item get` without it fails with
 # "a vault query must be provided when this command is called by a service account",
 # which reads as "item not found" and makes this step create a duplicate every run.

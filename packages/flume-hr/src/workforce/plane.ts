@@ -11,7 +11,7 @@
 // only to its owner's browser session, never to the key. So every result reports
 // `type: plane_personal_access_token`, `static: true` and px's own `expiry`
 // (`observable: false`) and `revocation`, and never an `expires_at` or a lifetime.
-// A local session TTL (Flume, Cloudflare Access, the 1Password cache) is not it.
+// A local session TTL (Flume, Cloudflare Access, the DeLoSecrets cache) is not it.
 //
 // `evidence` is "fixture" whenever FLUME_PX_BIN names a stand-in for px and
 // "provider" otherwise; the code path is the same.
@@ -45,7 +45,7 @@ export const PLANE_CREDENTIAL_SEMANTICS = Object.freeze({
   static: true,
   expiry: {
     observable: false,
-    reason: "Plane exposes a token's expiry only to its owner's browser session; a key cannot read its own. The expiry is whatever was chosen when the token was created. A Flume, Cloudflare Access or 1Password session TTL is not it.",
+    reason: "Plane exposes a token's expiry only to its owner's browser session; a key cannot read its own. The expiry is whatever was chosen when the token was created. A Flume, Cloudflare Access or DeLoSecrets session TTL is not it.",
   },
   revocation: {
     native: "the owner deletes the token under Profile > Personal Access Tokens (session-authenticated; no API-key route)",
@@ -67,7 +67,7 @@ export function planeEnrollmentPrerequisites(handle = "<handle>"): string[] {
     `invite ${handle}@agents.delo.sh to the Plane workspace, or let it self-sign-up`,
     "sign in once as that user",
     "the employee creates its OWN personal access token in the browser (Profile > Personal Access Tokens) and records the expiry it chose",
-    "vault the token and reference it by 1Password item UUID and field ID (op://<vault>/<26-char item uuid>/<field-id>)",
+    "vault the token and reference it by DeLoSecrets item UUID and field ID (op://<vault>/<26-char item uuid>/<field-id>)",
     "a workspace admin adds the employee to each board it works on",
     `then: flume identity bind ${handle} plane --principal <native-user-uuid> --instance https://<host>/<workspace> --credential-ref <op://...> --apply, and: flume identity adopt-actor ${handle} plane --board <board> --apply`,
   ];

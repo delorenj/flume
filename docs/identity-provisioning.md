@@ -329,7 +329,7 @@ versioned set of identity points every employee is expected to hold (AD-2..AD-6 
 
 | point | required | satisfied when (local evidence only) |
 | --- | --- | --- |
-| `vault` 1Password Identity | yes | a `vault-item` receipt for the handle, or the Access binding's item named by an issuance receipt for the handle |
+| `vault` DeLoSecrets Identity | yes | a `vault-item` receipt for the handle, or the Access binding's item named by an issuance receipt for the handle |
 | `gateway` AAI gateway key | yes | the desk runs its own FLUME-39 consumer: not `hermes`, no drift, no other registry row on it |
 | `plane` Plane identity | yes | `planeDeskRow` standing `own-key`: Pilot-verified native user whose key the desk runs |
 | `inbox` private inbox | yes | status active and a `mailbox-allowlist` receipt for `<handle>@agents.delo.sh` |

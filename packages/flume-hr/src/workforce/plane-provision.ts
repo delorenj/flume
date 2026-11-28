@@ -3,7 +3,7 @@
 //
 // Pilot owns every Plane write. Since Plane is self-hosted, `px identity enroll` (PX-26) enrolls the employee through
 // Plane's own Django ORM -- user, profile, workspace and project memberships, a personal access token labelled
-// `px-identity:<handle>` -- vaults the token in 1Password without argv exposure, and verifies it with users/me. Flume
+// `px-identity:<handle>` -- vaults the token in DeLoSecrets without argv exposure, and verifies it with users/me. Flume
 // opens no Plane connection: it runs px (FLUME_PX_BIN is the fixture seam), then records what px proved through the paths
 // that already exist for a hand-made identity:
 //

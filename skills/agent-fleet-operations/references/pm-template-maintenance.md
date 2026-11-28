@@ -187,7 +187,7 @@ alternative path; see SKILL.md "Launch mode".
   `bloodbank.evt.system.heartbeat.received`. No version token belongs in either.
 - Pass secret values only by pipe, anonymous FD, or process memory. Never put
   them in curl argv or unrelated child environments; a failed transient
-  1Password validation preserves the last valid reference/marker for recovery.
+  DeLoSecrets validation preserves the last valid reference/marker for recovery.
 - Tracked backup cleanup needs correct globs, scoped untracking, a committed and
   pushed removal verified against the remote tree, and preservation of
   unrelated dirty runtime state. See [pm-deployment.md](pm-deployment.md).

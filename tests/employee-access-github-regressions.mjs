@@ -40,7 +40,7 @@ const launcherPublic = launcher.publicKey.export({ type: "spki", format: "pem" }
 secrets.add(launcherPrivate.split("\n")[1]);
 
 // -- the GitHub Apps -----------------------------------------------------------------------------
-/** A 26-character 1Password item UUID. */
+/** A 26-character DeLoSecrets item UUID. */
 const item = (name) => `${name}${"0".repeat(26)}`.slice(0, 26);
 const refFor = (name, field = "privatekeyfield") => `op://DeLoSecrets/${item(name)}/${field}`;
 const rsa = (type) => generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type, format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });

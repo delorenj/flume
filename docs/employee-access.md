@@ -623,7 +623,7 @@ cannot be read or fails validation at reload time the facade **fails closed**: i
 drops every grant (so each request is `approval_required`) and writes one line to
 stderr naming the file and the error, until the file is valid again.
 
-Make the launcher key pair (store the private half in 1Password, never in a file you keep):
+Make the launcher key pair (store the private half in DeLoSecrets, never in a file you keep):
 
 ```sh
 openssl genpkey -algorithm ed25519 | tee /dev/stderr | openssl pkey -pubout   # private key on stderr, public_key on stdout
@@ -675,7 +675,7 @@ flume access run <e> -> https://identity.delo.sh   (Cloudflare Access app "ident
 ```
 
 The origin hostname grants nothing alone: the facade refuses any request without a verifiable
-`Cf-Access-Jwt-Assertion` (pinned issuer and audience). The launcher signing key is the 1Password item
+`Cf-Access-Jwt-Assertion` (pinned issuer and audience). The launcher signing key is the DeLoSecrets item
 "Flume Access Launcher Signing Key". Operator grants live in `~/.config/flume/employee-access.yaml`.
 
 Still unproven, and `flume identity readiness` keeps `access_assertion_policy` `unproven`: a Hermes tool

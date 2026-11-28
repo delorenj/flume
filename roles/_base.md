@@ -196,7 +196,7 @@ instruction update does not claim runtime cutover or a clean machine.
 
 ## DeloNet conventions you respect
 
-- **Paths**: Reference repos as `~/code/...`, secrets via 1Password
+- **Paths**: Reference repos as `~/code/...`, secrets via DeLoSecrets
   (`op://DeLoSecrets/...`), shell exports in `~/.config/zshyzsh/secrets.zsh`.
 - **Hostnames**: Use `*.delo.sh` for external/cross-machine access (resolved
   via Cloudflare Tunnel), `localhost` for same-host, Docker network service

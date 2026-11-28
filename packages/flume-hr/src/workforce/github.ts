@@ -70,11 +70,11 @@ export function githubRequestShape(resource: string, permissions: string[], life
   return { shape: { owner: parts[0]!, repo: parts[1]!, permissions: map } };
 }
 
-/** `op://<vault>/<item-uuid>/<field>`: exactly three segments, the item a 26-character 1Password UUID. */
+/** `op://<vault>/<item-uuid>/<field>`: exactly three segments, the item a 26-character DeLoSecrets UUID. */
 export function githubCredentialRefProblem(reference: string): string | undefined {
   const match = /^op:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)$/u.exec(reference);
   if (!match) return "credential_ref must be op://<vault>/<item-uuid>/<field> with exactly three segments (a section-qualified path is refused; reference the field by its ID)";
-  if (!/^[a-z0-9]{26}$/u.test(match[2]!)) return "credential_ref item must be the 26-character 1Password item UUID, not a title";
+  if (!/^[a-z0-9]{26}$/u.test(match[2]!)) return "credential_ref item must be the 26-character DeLoSecrets item UUID, not a title";
   return undefined;
 }
 

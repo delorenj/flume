@@ -934,7 +934,7 @@ const withoutKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter((
 }
 
 // 24. A literal op:// value in a Hermes .env is sent as the key: every import
-//     after the first reloads .env with override=True while the 1Password
+//     after the first reloads .env with override=True while the DeLoSecrets
 //     source applies once per HERMES_HOME. Only variable NAMES are reported.
 const OP_ENV = [
   "PLAIN_SETTING=keep-me",
@@ -989,7 +989,7 @@ const OP_SECRETS = (enabled = true) => ({
   assert.doesNotMatch(JSON.stringify(report), /op:\/\/vault/, "the remediation report never prints a reference");
 }
 {
-  // With the 1Password source off, nothing in config is resolved: never auto-delete.
+  // With the DeLoSecrets source off, nothing in config is resolved: never auto-delete.
   const fleet = makeFleet({ env: OP_ENV, overrides: { secrets: OP_SECRETS(false) } });
   const f = auditRule(repo, fleet, "hermes.dotenv-no-op-refs");
   assert.equal(f.fixable, false);

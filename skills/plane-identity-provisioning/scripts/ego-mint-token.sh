@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sign in AS THE AGENT, clear new-user onboarding, and mint its own Plane API token
-# straight into 1Password. The token is never printed and never written to disk.
+# straight into DeLoSecrets. The token is never printed and never written to disk.
 # Reads: EMAIL, OP_ITEM, TASK, PLANE_BASE, AGENT, WORKSPACE, DISPLAY_NAME.
 set -euo pipefail
 : "${EMAIL:?}" "${OP_ITEM:?}" "${TASK:?}" "${PLANE_BASE:?}" "${AGENT:?}"
