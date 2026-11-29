@@ -48,9 +48,28 @@ const labels = labelNames.map((name, i) => ({ id: `l${i}`, name }));
 const item = (n, labelIds = ['l0'], state = 's0') => ({ id: `i${n}`, sequence_id: n, project: 'board', name: `Ticket ${n}`, state, labels: labelIds, priority: 'high', sort_order: n, updated_at: '2026-11-29T00:00:00Z', description_html: '<p>Authorized request must be checked by owner.</p>' });
 let issues = [item(1, ['l0', 'l3'], 's2'), item(2, ['l0', 'l4'], 's2'), item(3), item(4, ['l0', 'l2']), item(5, ['l1']), item(6, ['l0', 'l6']), ...Array.from({ length: 8 }, (_, i) => item(i + 7))];
 let comments = [{ id: 'c1', actor_id: 'native-owner', comment_html: '<p>answer</p>' }];
+let sinkHits = [], outsideHits = [], chainHits = [], redirectCode = 302;
+const sink = createServer((req, res) => {
+  sinkHits.push({ url: req.url, credential: req.headers['x-api-key'] !== undefined });
+  res.setHeader('content-type', 'application/json'); res.end('[]');
+});
+await new Promise(r => sink.listen(0, '127.0.0.1', r));
+const sinkEndpoint = `http://127.0.0.1:${sink.address().port}/OUTSIDE-BOARD`;
 const server = createServer((req, res) => {
   requests.push({ method: req.method, url: req.url });
   assert.equal(req.method, 'GET', 'NO mutation transport');
+  if (req.url === '/OUTSIDE-BOARD') {
+    outsideHits.push({ credential: req.headers['x-api-key'] !== undefined });
+    return res.end('[]');
+  }
+  if (req.url.endsWith('/redirect-next/')) {
+    chainHits.push({ credential: req.headers['x-api-key'] !== undefined });
+    res.writeHead(302, { location: sinkEndpoint }); return res.end();
+  }
+  if (req.url.endsWith('/issues/') && mode.startsWith('redirect-')) {
+    const location = mode === 'redirect-cross' ? sinkEndpoint : mode === 'redirect-outside' ? '/OUTSIDE-BOARD' : '/api/v1/workspaces/test/projects/board/redirect-next/';
+    res.writeHead(redirectCode, { location }); return res.end();
+  }
   if (mode === '429') { res.writeHead(429); return res.end('{}'); }
   if (mode === 'invalid') return res.end('not json');
   if (mode === 'timeout') return;
@@ -137,6 +156,29 @@ try {
     assert.equal(existsSync(join(role, 'runtime')), false);
     assert.equal(existsSync(join(fleet, 'profiles/demo-pm/cron')), false);
   });
+  await check('transport rejects cross-origin, outside-board and chained redirects without credential leaks or hidden requests', async () => {
+    for (const redirectMode of ['redirect-cross', 'redirect-outside', 'redirect-chain']) {
+      for (const code of [302, 307, 308]) {
+        mode = redirectMode; redirectCode = code;
+        let before = requests.length;
+        const result = await run(['observe', repo], 1);
+        assert.equal(result.ok, false); assert.match(result.reason, /unavailable/);
+        assert.equal(requests.length - before, 3, 'only states, labels and initial issues GET; no hidden redirect request');
+        before = requests.length;
+        assert.equal(await py(['--monitor']), 'pm-reconcile: UNAVAILABLE\n');
+        assert.equal(requests.length - before, 3, 'monitor must not follow or retry redirects');
+        assert.equal(sinkHits.length, 0, 'cross-origin sink receives neither a request nor a credential');
+        assert.equal(outsideHits.length, 0, 'same-origin outside-board sink is never reached');
+        assert.equal(chainHits.length, 0, 'even an in-board first redirect hop is forbidden');
+      }
+    }
+    mode = 'ok'; redirectCode = 302;
+    const before = requests.length;
+    const result = (await run(['observe', repo])).observation;
+    assert.equal(result.reads, requests.length - before, 'reported GET count equals actual wire requests');
+    assert.equal(result.reads, 27);
+    assert.equal(existsSync(join(role, 'runtime')), false, 'refusal never creates comments, receipts or runtime state');
+  });
   await check('source errors and repeated pagination refuse, never empty board or eligibility', async () => {
     for (const failure of ['429', 'invalid', 'paging']) {
       mode = failure; assert.equal((await run(['observe', repo], 1)).ok, false);
@@ -222,5 +264,5 @@ try {
     catch (error) { assert.notEqual(error.code, 0); }
     assert.ok(requests.every(r => r.method === 'GET'));
   });
-} finally { await new Promise(r => server.close(r)); rmSync(base, { recursive: true, force: true }); }
+} finally { await Promise.all([new Promise(r => server.close(r)), new Promise(r => sink.close(r))]); rmSync(base, { recursive: true, force: true }); }
 console.log(`${checks} FLUME-111 current-main integration checks passed; offline refusal/observation only`);

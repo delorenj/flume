@@ -19,7 +19,15 @@ capabilities. No Pilot source, runtime profile or shared checkout is modified.
 Observation is capped at 32 provider GET attempts, 5,000 index rows, six detailed
 tickets, 3-second request timeout, 12-second provider deadline (13-second process
 kill) and a 25-second aggregate driver budget (27-second outer CLI ceiling).
-Retries are disabled in the isolated reader subclass. Responses above 2 MB are
+The scoped Plane subclass overrides only its request transport with native fetch,
+`redirect: error`, no retry, and a strict current-origin/board-path check before
+sending its header. Pilot still owns credential resolution and resource methods;
+no global fetch patch or Pilot source change is involved. Cross-origin redirects,
+same-origin redirects outside the board, and redirect chains are rejected at the
+actual transport boundary, with no next-hop request or credential transmission.
+This replaces the earlier initial-URL-only guard, which did not bound redirect
+hops and could leak its key. The regression checks actual wire requests against
+the reported read count and verifies zero redirect-sink hits. Responses above 2 MB are
 rejected after receipt; this is not a network streaming memory bound. Indexes
 must complete; partial/unavailable pagination is not an empty board. Details
 include native comments and relations, with a ticket freshness check after the
@@ -53,8 +61,10 @@ changes authorize a writer. Receipts describe **this invocation only**, never a
 prior uncertain write or another actor.
 
 Provider-native revision/human-hold atomicity, grouped effects, bound operation
-identity/lookup and commit-time lease fencing remain INFR-165 / infra-pm's
-responsibility after PX-34. A fresh read or local lease is not a substitute.
+identity/lookup and commit-time lease fencing remain Infrastructure-owned work,
+routed to infra-pm. INFR-165 was an assessment and is closed; its closure does
+not establish provider implementation or acceptance. A fresh read or local lease
+is not a substitute. Full FLUME-111 acceptance remains HOLD.
 
 ## Event/clock assessment and remaining acceptance gaps
 
