@@ -13,6 +13,7 @@ import { composeSoul, projectBankFor, soulIsReplaceable, soulRolesDir } from "..
 import { readRoleDeclaration } from "../workforce/role";
 import { verifyTrustedCopierIdentity } from "../kernel/preflight";
 import { existingRoleRefusal } from "./ValidateHermesOptions";
+import { resolveHireTicketProvider } from "./PromptForAgentConfig";
 import { copierRegistryPath, preserveCopierRegistryComments } from "./PreserveRegistryComments";
 
 const TICKET_PROVIDER_CREDENTIAL_KEYS = new Set([
@@ -125,7 +126,12 @@ export class RunCopierTemplate extends Command {
       modelApiMode,
       modelKeyEnv,
     } = ctx;
-    const ticketProvider = ctx.ticketProvider ?? "plane";
+    let ticketProvider;
+    try {
+      ticketProvider = resolveHireTicketProvider(ctx.targetDir, ctx.ticketProvider);
+    } catch (error) {
+      return { success: false, outcome: "failed", message: (error as Error).message };
+    }
     const profileName =
       ctx.profileName ?? (targetRepo && role ? deriveProfileName(targetRepo, role) : undefined);
 

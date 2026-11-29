@@ -1,5 +1,10 @@
 # Launch mode on a single PM
 
+**Provider scope:** the board workflows and launch/polish pass below are Plane-only.
+Read `.project.json` `ticket_provider.type` first. A Trello binding permits only
+existing supported Trello reads, not Krebs labels, `px`, or these board writes.
+Missing/unsupported bindings stop for repair; a declaration never selects Plane.
+
 Launch mode is how a repo drives a launch: one PM, one board, one committed declaration. It replaced
 launch directors (`launch-director`, `paired-launch-director`), the paired engineering manager (`em`)
 and the portfolio director desk that ran a launch (2026-11-18). The `director` **role** stays for

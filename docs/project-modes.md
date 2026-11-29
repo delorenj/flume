@@ -1,5 +1,10 @@
 # Project modes: develop, launch, polish (and live)
 
+**Provider scope:** the board workflows and launch/polish pass below are Plane-only.
+Read `.project.json` `ticket_provider.type` first. A Trello binding permits only
+existing supported Trello reads, not Krebs labels, `px`, or these board writes.
+Missing/unsupported bindings stop for repair; a declaration never selects Plane.
+
 A repo's PM mode is **repo data**: the owner declares it in the repo's committed
 `.launch.yaml` (`mode:` key) and agents never edit that file. One PM, one
 machinery; the mode only changes what the pass is for, how often it fires and

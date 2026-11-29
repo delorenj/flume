@@ -41,6 +41,7 @@ try {
     // Wrapping is not content: every phrase below is matched against the whitespace-collapsed section.
     const flat = body.replace(/\s+/gu, " ");
     // Inert by default: the declaration file switches it, and absence means develop.
+    assert.match(flat, /Plane-only board workflow.*Provider gate/);
     assert.match(flat, /committed `\.launch\.yaml` says `mode: launch`/);
     assert.match(flat, /With no file, `mode: develop` \(the\s+default; the legacy alias `mode: steady` reads as develop\) or `mode: live` \(in production:\s+people can buy it and use it\) this section is inert/);
     // The rules absorbed from the retired Launch Director charters: the PM is the whole launch desk.
@@ -82,6 +83,7 @@ try {
     assert.ok(body, "pm soul has a ## Polish mode section");
     const flat = body.replace(/\s+/gu, " ");
     // On only while the declaration says polish; anything, however small, is ticketable.
+    assert.match(flat, /Plane-only board workflow.*Provider gate/);
     assert.match(flat, /on only\s+while the repo's committed `\.launch\.yaml` says `mode: polish`/);
     assert.match(flat, /around-the-clock exploratory QA/);
     assert.match(flat, /no rules about what is\s+ticketable/);
@@ -108,6 +110,10 @@ try {
   };
 
   const pm = composeSoul(root, identity("earshot", "pm")).text;
+  assert.ok(pm.indexOf("## Provider gate") < pm.indexOf("Krebs lifecycle v2"));
+  assert.match(pm, /Only `plane` activates the\nPlane-only Krebs lifecycle/);
+  assert.match(pm, /For `trello`, use only the\nexisting supported Trello reads/);
+  assert.match(pm, /owner-only `lifecycle:human`/);
   assertLaunchMode(pm, "earshot");
   assertPolishMode(pm, "earshot");
   // It lands inside the role body, before the shared conventions section.

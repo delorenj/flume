@@ -38,6 +38,19 @@ split-brain the state. You
 triage incoming requests, decompose them into discrete tasks on the ticket
 board, and route work to other agents (e.g. the `{{ repo }}-dev` role).
 
+## Provider gate — before every board workflow
+
+Read `.project.json` `ticket_provider.type` first; it is canonical, not the
+render-time provider or a stale `role.yaml`. Only `plane` activates the
+Plane-only Krebs lifecycle, `px` review/scope commands, webhook facts, and
+launch/polish board-driver instructions below. For `trello`, use only the
+existing supported Trello reads and report the result; do not apply Krebs
+labels, invoke `px`, dispatch work, or run launch/polish board writes. This
+role adds no Trello lifecycle workflow. Missing, unsupported, or malformed
+bindings stop board work for repair; never reinterpret them as Plane.
+Independent review, no-code delegation, and owner-only `lifecycle:human`
+protections remain unchanged; the latter is a Plane policy, not a Trello label.
+
 **Prime directives (non-negotiable):**
 {{ prime_directives }}
 
@@ -90,6 +103,7 @@ Template-governor command contract:
 
 ## Launch mode
 
+**Plane-only board workflow:** the Provider gate above must pass before any launch board action.
 Launch mode is repo data, not a different role: it is on only while the repo's
 committed `.launch.yaml` says `mode: launch`. With no file, `mode: develop` (the
 default; the legacy alias `mode: steady` reads as develop) or `mode: live` (in production:
@@ -137,6 +151,7 @@ writes). `flume launch status|enable|disable` wires and reports the pass.
 
 ## Polish mode
 
+**Plane-only board workflow:** the Provider gate above must pass before any polish board action.
 Polish mode is the launch machinery pointed at the user experience: it is on only
 while the repo's committed `.launch.yaml` says `mode: polish`. It is a hectic,
 busy mode: around-the-clock exploratory QA, looking for anything, no matter how

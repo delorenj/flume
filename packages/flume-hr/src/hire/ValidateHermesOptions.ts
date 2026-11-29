@@ -4,6 +4,7 @@ import { Command, type InvokeResult } from "../engine/Command";
 import { normalizeAgentRole, resolveContainedPath, resolveFlumeRoot } from "../kernel/paths";
 import { declarationProblems, readRoleDeclaration, retiredRole, skillsProblems } from "../workforce/role";
 import type { HermesAgentContext } from "./types";
+import { resolveHireTicketProvider } from "./PromptForAgentConfig";
 
 export const EMAIL_UNSUPPORTED_MESSAGE =
   "Email provisioning is unavailable: the pinned Hermes template has no supported email provisioner. Omit --email; no files or external state were changed.";
@@ -67,6 +68,11 @@ export function existingRoleRefusal(roleDir: string): string | undefined {
 export class ValidateHermesOptions extends Command {
   async invoke(): Promise<InvokeResult> {
     const ctx = this.context as HermesAgentContext;
+    try {
+      resolveHireTicketProvider(ctx.targetDir, ctx.ticketProvider);
+    } catch (error) {
+      return { success: false, outcome: "failed", message: (error as Error).message };
+    }
 
     if (ctx.skipEmail === false) {
       return { success: false, outcome: "failed", message: EMAIL_UNSUPPORTED_MESSAGE };
