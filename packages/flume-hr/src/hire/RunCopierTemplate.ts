@@ -221,6 +221,11 @@ export class RunCopierTemplate extends Command {
       SKIP_PLANE: ctx.deferredExternalEffects ? "1" : ctx.skipPlane ? "1" : "0",
       SKIP_BLOODBANK: "1",
       SKIP_SYSTEMD: ctx.deferredExternalEffects ? "1" : ctx.skipSystemd ? "1" : "0",
+      // Hiring into a repo is the operator's explicit choice of that repo, so its
+      // own mise config is trusted for the template's scripts. Without this, a
+      // repo nobody had `mise trust`ed failed the hire at the profile step
+      // (naipkins, 2026-11-28: "Config files in mise.toml are not trusted").
+      MISE_TRUSTED_CONFIG_PATHS: [process.env.MISE_TRUSTED_CONFIG_PATHS, ctx.targetDir].filter(Boolean).join(":"),
     };
     // The template reads board_scope from role.yaml at its registry step;
     // this env pin also guards scripts run during the Copier task sequence.
