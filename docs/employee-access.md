@@ -65,12 +65,19 @@ except the pre-provider definition-unavailability diagnostic (`none`/`none`).
 
 ## Loaded facade build and schema compatibility (FLUME-108)
 
-`npm run build` embeds a version, `built_at`, and `source_sha256` of the
-HR/core sources, contracts, package manifests and build script. It is an input
-fingerprint, not a Git revision, dependency-lock attestation or proof of live
-provider health. The validator also fingerprints the schema objects it actually
-compiled at module load (including the named-agent, role and company-identity
-schemas). Neither value is read from the checkout when a request arrives.
+`npm run build` embeds a version, `built_at`, and `source_sha256` covering the
+complete repository-local bundled input graph (including imported `.mjs` helpers
+outside `src/`), package manifests, compiler options and build script. The build
+captures bytes and resolver results in a no-output discovery pass, then hashes
+and compiles only that snapshot. Replay has no local disk fallback; an uncaptured
+input/resolution, unsupported local loader or source outside the repository fails
+the build. `dist/build-inputs.json` records the captured local file digests for
+build-time audit; the running process never rereads this sidecar. It is an input
+fingerprint, not a Git revision, external dependency/lock attestation or proof of
+live provider health. Package imports remain external. The validator also
+fingerprints the schema objects it actually compiled at module load (including
+the named-agent, role and company-identity schemas). Neither value is read from
+the checkout when a request arrives.
 
 The `access serve` JSON `listening` line reports `runtime` with these loaded
 build/schema fingerprints, `pid` and `loaded_at`. Access and mail authorization
@@ -122,8 +129,11 @@ permission to deploy or restart as part of a source-only delivery:
 
 The FLUME-108 regressions use signed synthetic clients through both HTTP dispatch
 routes, historical closed-schema behavior, and a built candidate whose on-disk
-bundle is replaced after startup. They do not roll out `flume-access.service`,
-change provider credentials/policy, or confirm Bluey's live mailbox. That live
+bundle is replaced after startup. Private build copies also mutate a bundled
+`.mjs` helper, add a transitive `.cjs` input, and replace helper bytes after capture
+to prove input coverage and snapshot replay. They do not roll out
+`flume-access.service`, change provider credentials/policy, or confirm Bluey's
+live mailbox. That live
 confirmation remains unperformed under source-only scope. The historical
 regression requires Git object `5fe691595057de867ccae38d492720aa30d5f54a`
 (the reader before org-field expansion) to be available locally.

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { build } from "esbuild";
@@ -96,17 +96,94 @@ try {
   for (const path of paths) { const r = await send(facade, path, token); denied(r, 503, "identity-definitions-unavailable"); assert.equal(r.body.runtime.build.source_sha256, null); }
   await stop(facade); pass("new dispatcher + historical closed schema: no identity recovered; sanitized unavailable, custom build unknown");
 
+  // Exercise the supported build on private source copies, not a second allowlist implementation.
+  const snapshot = JSON.parse(readFileSync(join(root, "packages/flume-hr/dist/build-inputs.json"), "utf8"));
+  for (const name of ["scheduling-policy", "handback-policy", "bounded-policy", "read-audit-text"]) {
+    assert.ok(snapshot.inputs.some(input => input.path === `scripts/lib/${name}.mjs`));
+  }
+  const buildRoot = join(work, "build-copy");
+  for (const input of snapshot.inputs) {
+    const target = join(buildRoot, input.path); mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, readFileSync(join(root, input.path)));
+  }
+  symlinkSync(join(root, "node_modules"), join(buildRoot, "node_modules"), "dir");
+  const compile = (imports = []) => execFileSync(process.execPath, [...imports, join(buildRoot, "scripts/build-hr.mjs")], { cwd: buildRoot, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000 });
+  const copyCli = join(buildRoot, "packages/flume-hr/dist/index.js");
+  const helper = join(buildRoot, "scripts/lib/scheduling-policy.mjs"), originalHelper = readFileSync(helper, "utf8");
+  compile();
+  facade = await start(copyCli);
+  const controlRuntime = facade.runtime;
+  assert.equal(controlRuntime.build.source_sha256, snapshot.source_sha256);
+  for (const path of paths) assert.equal((await send(facade, path, token)).status, 200);
+  await stop(facade);
+  const marker = "FLUME108_CAPTURED_MJS_MUTATION";
+  writeFileSync(helper, `${originalHelper}\nprocess.stderr.write(${JSON.stringify(`${marker}\n`)});\n`);
+  compile(); facade = await start(copyCli);
+  assert.notEqual(facade.runtime.build.source_sha256, controlRuntime.build.source_sha256);
+  assert.deepEqual(facade.runtime.schemas, controlRuntime.schemas);
+  for (const path of paths) {
+    const result = await send(facade, path, token); assert.equal(result.status, 200);
+    assert.deepEqual(result.body.runtime, facade.runtime);
+  }
+  await stop(facade);
+  assert.ok(outputs.at(-1).stderr.includes(marker));
+  pass("bundled .mjs mutation changes reported build identity and executes through both signed HTTP routes");
+
+  // A new transitive module outside src must be discovered, not just existing .mjs names.
+  const transitive = join(buildRoot, "scripts/lib/flume108-transitive.cjs"), transitiveMarker = "FLUME108_NEW_TRANSITIVE_CJS";
+  writeFileSync(transitive, `process.stderr.write(${JSON.stringify(`${transitiveMarker}\n`)});\n`);
+  writeFileSync(helper, `${originalHelper}\nimport './flume108-transitive.cjs';\n`);
+  compile(); facade = await start(copyCli);
+  assert.notEqual(facade.runtime.build.source_sha256, controlRuntime.build.source_sha256);
+  assert.ok(JSON.parse(readFileSync(join(buildRoot, "packages/flume-hr/dist/build-inputs.json"), "utf8")).inputs.some(input => input.path === "scripts/lib/flume108-transitive.cjs"));
+  for (const path of paths) assert.equal((await send(facade, path, token)).status, 200);
+  await stop(facade); assert.ok(outputs.at(-1).stderr.includes(transitiveMarker));
+  pass("new transitive local .cjs input is captured, fingerprinted and compiled without a maintained file list");
+
+  // Replace the .mjs on disk immediately after capture. Replay must neither reopen it nor compile the replacement.
+  writeFileSync(helper, originalHelper);
+  const lateMarker = "FLUME108_UNCAPTURED_LATE_DISK_BYTES", preload = join(work, "replace-after-capture.mjs");
+  writeFileSync(preload, `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const read = fs.readFileSync; let captured = false;
+fs.readFileSync = function(path, ...args) {
+  const bytes = read.call(this, path, ...args);
+  if (path === ${JSON.stringify(helper)}) {
+    if (captured) throw new Error('local input reread after capture');
+    captured = true; fs.writeFileSync(path, ${JSON.stringify(`${originalHelper}\nprocess.stderr.write('${lateMarker}\\n');\n`)});
+  }
+  return bytes;
+}; syncBuiltinESMExports();`);
+  compile(["--import", preload]);
+  assert.ok(readFileSync(helper, "utf8").includes(lateMarker));
+  facade = await start(copyCli);
+  assert.equal(facade.runtime.build.source_sha256, controlRuntime.build.source_sha256);
+  for (const path of paths) assert.equal((await send(facade, path, token)).status, 200);
+  await stop(facade); assert.ok(!outputs.at(-1).stderr.includes(lateMarker));
+  pass("mid-build .mjs replacement cannot change captured build identity or executed bytes");
+
+  const lastBundle = readFileSync(copyCli);
+  writeFileSync(join(buildRoot, "scripts/lib/flume108-unsupported.txt"), "not a supported bundled loader");
+  writeFileSync(helper, `${originalHelper}\nimport './flume108-unsupported.txt';\n`);
+  assert.throws(() => compile(), error => error.status !== 0 && error.stderr.includes("Unsupported local bundled loader"));
+  assert.deepEqual(readFileSync(copyCli), lastBundle);
+  writeFileSync(helper, `${originalHelper}\nimport ${JSON.stringify(preload)};\n`);
+  assert.throws(() => compile(), error => error.status !== 0 && error.stderr.includes("outside the local source boundary"));
+  assert.deepEqual(readFileSync(copyCli), lastBundle);
+  pass("unsupported loaders and out-of-repository bundled inputs fail before publishing output");
+
   // Replace the on-disk installed bundle and schema AFTER startup. The live process must report its own loaded inputs.
   const installed = join(work, "installed.mjs"); writeFileSync(installed, readFileSync(join(root, "packages/flume-hr/dist/index.js")));
   facade = await start(installed);
   assert.match(facade.runtime.build.source_sha256, /^[0-9a-f]{64}$/); assert.ok(Date.parse(facade.runtime.build.built_at));
   const schema = JSON.parse(readFileSync(join(root, "contracts/named-agent.schema.json"), "utf8"));
-  const inputFiles = [];
-  const collect = path => { for (const entry of readdirSync(path, { withFileTypes: true })) { const p = join(path, entry.name); if (entry.isDirectory()) collect(p); else if (entry.isFile()) inputFiles.push(p); } };
-  for (const path of ["packages/flume-hr/src", "packages/flume-core/src", "contracts"]) collect(join(root, path));
-  for (const path of ["package.json", "packages/flume-hr/package.json", "packages/flume-core/package.json", "scripts/build-hr.mjs"]) inputFiles.push(join(root, path));
+  assert.equal(snapshot.source_sha256, facade.runtime.build.source_sha256);
+  assert.ok(snapshot.inputs.some(input => input.path === "scripts/lib/scheduling-policy.mjs"));
   const inputHash = createHash("sha256");
-  for (const file of inputFiles.sort()) inputHash.update(file.slice(root.length + 1)).update("\0").update(readFileSync(file)).update("\0");
+  for (const input of snapshot.inputs) {
+    const bytes = readFileSync(join(root, input.path));
+    assert.equal(input.sha256, createHash("sha256").update(bytes).digest("hex"));
+    inputHash.update(input.path).update("\0").update(bytes).update("\0");
+  }
   assert.equal(facade.runtime.build.source_sha256, inputHash.digest("hex"));
   assert.equal(facade.runtime.schemas.named_agent, createHash("sha256").update(JSON.stringify(schema)).digest("hex"));
   writeFileSync(installed, "throw new Error('replacement must not be read');\n");
