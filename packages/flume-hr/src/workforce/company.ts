@@ -183,6 +183,11 @@ function unverifiableForAccess(census: IdentityCensus, other: IdentityDefinition
   return other.posts.some(post => rows[post]?.company_identity !== undefined);
 }
 
+/** A broken or identity-bearing missing definition prevents proving unique Access ownership. */
+export function accessCensusUnverifiable(census: IdentityCensus): boolean {
+  return census.definitions.some(definition => unverifiableForAccess(census, definition));
+}
+
 /** Re-read the whole census and permanent reservations before an irreversible Access mutation. Caller holds registry lock. */
 export function accessRevocationConflict(subject: string, definition: string, principal: string, tokenId?: string): IdentityBlocker | undefined {
   try {

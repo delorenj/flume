@@ -24,11 +24,12 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import YAML from "yaml";
 import { SignJWT, createRemoteJWKSet, importSPKI, jwtVerify, type CryptoKey, type JWTVerifyGetKey, type KeyObject } from "jose";
-import { identityCensus, resolveEmployee } from "./company";
+import { accessCensusUnverifiable, identityCensus, resolveEmployee } from "./company";
+import { LOADED_BUILD } from "./build";
 import { githubBindingOf, githubEvidence, githubRequestShape, inspectGithubApp, issueGithubToken, type GithubInspection, type GithubRequestShape } from "./github";
 import { readTombstones, tombstoneFor } from "./lifecycle-state";
 import { PLANE_CREDENTIAL_SEMANTICS } from "./plane";
-import { accessConfigProblems, accessRequestProblems, mailRequestProblems } from "./validator";
+import { LOADED_IDENTITY_SCHEMAS, accessConfigProblems, accessRequestProblems, mailRequestProblems } from "./validator";
 import type { CompanyIdentity, CompanyIdentityBinding } from "./types";
 
 type IdentityDefinitionBlock = CompanyIdentity | null;
@@ -44,6 +45,13 @@ export const MAIL_AUTHORIZE_PATH = "/v1/mail/authorize";
 /** The Worker route an employee process posts to; the Worker authorizes it here, then reads only `mail/<handle>/`. */
 export const MAIL_MESSAGES_PATH = "/v1/mail/messages";
 const MAX_BODY_BYTES = 64 * 1024;
+
+/** Captured by this process. No Git, filesystem freshness guess or caller-provided version. */
+const RUNTIME = Object.freeze({
+  version: 1, pid: process.pid, loaded_at: new Date().toISOString(),
+  build: LOADED_BUILD, schemas: LOADED_IDENTITY_SCHEMAS,
+});
+export function accessRuntime() { return RUNTIME; }
 
 export interface AccessGrant { subject: string; service: string; resource: string; permissions: string[]; max_lifetime_seconds: number }
 export interface AccessConfig {
@@ -298,7 +306,15 @@ export async function createAccessFacade(initial: AccessConfig, options: { state
 
   /** The one enrolled employee a signed client maps to, from a census read NOW (every request, and again before issuing). */
   function employeeOf(client: Client): { failure: AccessResult } | { block: NonNullable<IdentityDefinitionBlock> } {
-    const matches = identityCensus().definitions.filter(definition => {
+    // Invalid definitions never supply identity, even if their raw YAML contains a plausible binding.
+    // A broken census cannot prove absence OR uniqueness: do not mislabel it as an unbound client.
+    const unavailable = () => ({ failure: refusal(503, "identity-definitions-unavailable", "employee definitions cannot prove a unique binding; check the facade's loaded build/schema and definition compatibility (fail closed)", "error", { evidence: "none", provider: "none" }) });
+    let census: ReturnType<typeof identityCensus>;
+    try {
+      census = identityCensus();
+      if (accessCensusUnverifiable(census)) return unavailable();
+    } catch { return unavailable(); }
+    const matches = census.definitions.filter(definition => {
       const binding = definition.block?.bindings?.cloudflare_access;
       return binding && binding.instance === client.issuer && binding.principal === client.clientId;
     });
@@ -427,7 +443,7 @@ export async function startAccessServer(config: AccessConfig, options: { host?: 
   const server = createServer(async (request, response) => {
     const send = (result: AccessResult) => {
       response.writeHead(result.http_status, { "content-type": "application/json", "cache-control": "no-store" });
-      response.end(`${JSON.stringify(result.body)}\n`);
+      response.end(`${JSON.stringify({ ...result.body, runtime: accessRuntime() })}\n`);
     };
     // Nothing thrown here may escape: an unhandled rejection in this handler would take the facade down before authentication.
     try {

@@ -299,7 +299,9 @@ try {
   {
     const listed = await direct(CLIENT.ada, { operation: "list" }, adaRun);
     assert.equal(listed.status, 200, JSON.stringify(listed.body));
-    assert.deepEqual(Object.keys(listed.body).sort(), ["handle", "harness", "mailbox_prefix", "ok", "operation", "run_id", "status", "subject"]);
+    assert.deepEqual(Object.keys(listed.body).sort(), ["handle", "harness", "mailbox_prefix", "ok", "operation", "run_id", "runtime", "status", "subject"]);
+    assert.match(listed.body.runtime.schemas.named_agent, /^[0-9a-f]{64}$/u);
+    assert.equal(listed.body.runtime.version, 1);
     assert.equal(listed.body.status, "authorized"); assert.equal(listed.body.ok, true);
     assert.equal(listed.body.handle, "ada"); assert.equal(listed.body.subject, subject.ada); assert.equal(listed.body.mailbox_prefix, "mail/ada/"); assert.equal(listed.body.operation, "list"); assert.equal(listed.body.harness, "plain");
     const read = await direct(CLIENT.ada, { operation: "read", message_id: FIRST }, adaRun);

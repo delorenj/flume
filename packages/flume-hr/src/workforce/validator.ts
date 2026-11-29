@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -30,6 +31,12 @@ const validateAccessRequestSchema = ajv.getSchema(`${employeeAccessSchema.$id}#/
 const validateMailRequestSchema = ajv.getSchema(`${employeeAccessSchema.$id}#/$defs/mail_request`)!;
 const validateAccessConfigSchema = ajv.getSchema(`${employeeAccessSchema.$id}#/$defs/config`)!;
 const validateProvisioningConfigSchema = ajv.getSchema(identityProvisioningSchema.$id)!;
+
+/** Fingerprint the very objects compiled above, not schemas read from disk after startup. */
+export const LOADED_IDENTITY_SCHEMAS = Object.freeze(Object.fromEntries([
+  ["named_agent", namedSchema], ["role", roleSchema], ["company_identity", companyIdentitySchema],
+  ["employee_access", employeeAccessSchema], ["identity_provisioning", identityProvisioningSchema],
+].map(([name, schema]) => [String(name), createHash("sha256").update(JSON.stringify(schema)).digest("hex")])));
 
 /** Field-and-keyword diagnostics only: never the offending value, which may be hostile input. */
 function schemaProblems(validate: { errors?: Array<{ instancePath: string; keyword: string; message?: string; params: Record<string, unknown> }> | null }): string[] {
