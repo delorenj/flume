@@ -69,10 +69,22 @@ function snapshotPlugin(replay) {
 }
 // Discover with the real resolver, capturing the bytes it compiles. No output is published.
 const discovered = await build({ ...options, define: { __FLUME_BUILD__: JSON.stringify({ version: "snapshot", source_sha256: "pending", built_at: "pending" }) }, plugins: [snapshotPlugin(false)] });
+// Resolver metadata (e.g. local package sideEffects) can change output with identical module bytes.
+const canonical = value => Array.isArray(value) ? value.map(canonical)
+  : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+const portablePath = path => isAbsolute(path) ? relative(root, path).replaceAll("\\", "/") : path;
+const resolverSnapshot = [...resolutions].map(([key, result]) => {
+  const [path, importer, namespace, resolveDir, kind, attributes] = JSON.parse(key);
+  return canonical({
+    request: { path: portablePath(path), importer: portablePath(importer), namespace, resolveDir: portablePath(resolveDir), kind, attributes },
+    result: { path: portablePath(result.path), external: result.external, namespace: result.namespace, suffix: result.suffix, sideEffects: result.sideEffects },
+  });
+}).sort((a, b) => JSON.stringify(a) < JSON.stringify(b) ? -1 : JSON.stringify(a) > JSON.stringify(b) ? 1 : 0);
 const hash = createHash("sha256");
 for (const [path, bytes] of [...inputs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
   hash.update(localPath(path)).update("\0").update(bytes).update("\0");
 }
+hash.update("resolutions\0").update(JSON.stringify(resolverSnapshot)).update("\0");
 const metadata = {
   version: JSON.parse(inputs.get(join(root, "packages/flume-hr/package.json")).toString("utf8")).version,
   source_sha256: hash.digest("hex"),
@@ -96,7 +108,7 @@ for (const file of compiled.outputFiles) {
 }
 // Audit sidecar only; the running facade never rereads it to identify itself.
 writeFileSync(join(root, options.outdir, "build-inputs.json"), `${JSON.stringify({
-  version: 1, source_sha256: metadata.source_sha256,
+  version: 2, source_sha256: metadata.source_sha256, resolutions: resolverSnapshot,
   inputs: [...inputs].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([path, bytes]) => ({
     path: localPath(path), sha256: createHash("sha256").update(bytes).digest("hex"),
   })),

@@ -140,6 +140,31 @@ try {
   await stop(facade); assert.ok(outputs.at(-1).stderr.includes(transitiveMarker));
   pass("new transitive local .cjs input is captured, fingerprinted and compiled without a maintained file list");
 
+  // Same loaded source bytes, different local package metadata: tree-shaking semantics must be fingerprinted too.
+  const effectSource = join(buildRoot, "scripts/lib/flume108-effect.mjs"), packageMetadata = join(buildRoot, "scripts/lib/package.json");
+  const effectMarker = "FLUME108_LOCAL_SIDE_EFFECTS", variants = [];
+  writeFileSync(effectSource, `process.stderr.write(${JSON.stringify(`${effectMarker}\n`)});\n`);
+  writeFileSync(helper, `${originalHelper}\nimport './flume108-effect.mjs';\n`);
+  for (const sideEffects of [true, false]) {
+    writeFileSync(packageMetadata, JSON.stringify({ type: "module", sideEffects }));
+    compile();
+    const captured = JSON.parse(readFileSync(join(buildRoot, "packages/flume-hr/dist/build-inputs.json"), "utf8"));
+    facade = await start(copyCli);
+    assert.equal(captured.source_sha256, facade.runtime.build.source_sha256);
+    for (const path of paths) {
+      const result = await send(facade, path, token); assert.equal(result.status, 200);
+      assert.deepEqual(result.body.runtime, facade.runtime);
+    }
+    variants.push({ captured, runtime: facade.runtime });
+    await stop(facade); assert.equal(outputs.at(-1).stderr.includes(effectMarker), sideEffects);
+  }
+  assert.deepEqual(variants[0].captured.inputs, variants[1].captured.inputs);
+  assert.notDeepEqual(variants[0].captured.resolutions, variants[1].captured.resolutions);
+  assert.notEqual(variants[0].runtime.build.source_sha256, variants[1].runtime.build.source_sha256);
+  assert.deepEqual(variants[0].runtime.schemas, variants[1].runtime.schemas);
+  rmSync(packageMetadata);
+  pass("same-source local sideEffects metadata changes executed behavior and loaded build fingerprint");
+
   // Replace the .mjs on disk immediately after capture. Replay must neither reopen it nor compile the replacement.
   writeFileSync(helper, originalHelper);
   const lateMarker = "FLUME108_UNCAPTURED_LATE_DISK_BYTES", preload = join(work, "replace-after-capture.mjs");
@@ -184,6 +209,8 @@ fs.readFileSync = function(path, ...args) {
     assert.equal(input.sha256, createHash("sha256").update(bytes).digest("hex"));
     inputHash.update(input.path).update("\0").update(bytes).update("\0");
   }
+  assert.equal(snapshot.version, 2);
+  inputHash.update("resolutions\0").update(JSON.stringify(snapshot.resolutions)).update("\0");
   assert.equal(facade.runtime.build.source_sha256, inputHash.digest("hex"));
   assert.equal(facade.runtime.schemas.named_agent, createHash("sha256").update(JSON.stringify(schema)).digest("hex"));
   writeFileSync(installed, "throw new Error('replacement must not be read');\n");
