@@ -67,6 +67,7 @@ const SUITES = [
   "tests/pm-launch-copy-gate.mjs",
   "tests/pm-launch-mode.mjs",
   "tests/pjan-17-provider-bindings.mjs",
+  "tests/pm-reconcile-regressions.mjs",
   "tests/launch-mode-regressions.mjs",
   "tests/project-modes.mjs",
   "tests/scheduling-policy-regressions.mjs",

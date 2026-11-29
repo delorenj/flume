@@ -51,6 +51,8 @@ import { formatCommentResult, postComment, verifyComments } from "./workforce/co
 import { formatPlaneCommentResult, verifyPlaneComments } from "./workforce/plane";
 import { runEmployeeCommand } from "./workforce/launcher";
 import { disableLaunch, enableLaunch, formatLaunchPlan, formatLaunchStatus, launchStatus } from "./workforce/launch";
+import { reconcileAuthority, reconcileCoverage, reconcileTicketAuthority } from "./workforce/reconcile";
+import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import YAML from "yaml";
 import { join } from "node:path";
@@ -197,6 +199,25 @@ const modeEnableAction = (repo: string | undefined, options: { dryRun?: boolean;
     formatLaunchPlan, Boolean(options.json));
 const modeDisableAction = (repo: string | undefined, options: { dryRun?: boolean; json?: boolean }): Promise<void> =>
   launchResult(() => disableLaunch(repo, { dryRun: Boolean(options.dryRun) }), formatLaunchPlan, Boolean(options.json));
+
+const reconcileCommand = program.command("reconcile")
+  .description("Read-only owning-PM discovery and Pilot protected-proposal refusal; never installs or writes");
+reconcileCommand.command("status").argument("[repo]").option("--json")
+  .action((repo: string | undefined, opts) => launchResult(() => reconcileCoverage(repo), JSON.stringify, Boolean(opts.json)));
+reconcileCommand.command("authority").argument("[repo]").option("--json")
+  .action((repo: string | undefined, opts) => launchResult(() => reconcileAuthority(repo), JSON.stringify, Boolean(opts.json)));
+reconcileCommand.command("route").argument("[repo]").requiredOption("--labels <json>", "Observed label names; not permission to mutate").option("--json")
+  .action((repo: string | undefined, opts) => launchResult(() => reconcileTicketAuthority(repo, JSON.parse(opts.labels)), JSON.stringify, Boolean(opts.json)));
+reconcileCommand.command("observe").argument("[repo]").option("--offset <n>", "Bounded detail window", "0").option("--json")
+  .action((repo: string | undefined, opts) => launchResult(() => {
+    const c = reconcileCoverage(repo);
+    if (!c.ok || !c.driver || !c.employee) return { ok: false, reason: "owner policy or canonical observation driver unavailable", problems: c.problems };
+    if (!/^\d+$/u.test(opts.offset)) return { ok: false, reason: "invalid offset" };
+    const child = spawnSync("python3", [c.driver_path, "--observe", "--repo", c.repo, "--employee", c.employee, "--offset", opts.offset],
+      { cwd: c.repo, encoding: "utf8", timeout: 27_000, maxBuffer: 2_000_000, env: { ...process.env, PILOT_READ_ONLY: "1" } });
+    if (child.status !== 0) return { ok: false, reason: "observation unavailable; no eligibility inferred" };
+    return { ok: true, observation: JSON.parse(child.stdout) };
+  }, JSON.stringify, Boolean(opts.json)));
 
 launchCommand.command("status")
   .argument("[repo]", "Repository (default: cwd)")
