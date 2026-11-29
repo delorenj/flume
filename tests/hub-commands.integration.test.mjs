@@ -1,19 +1,25 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import {
   chmodSync, closeSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync,
   readlinkSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
-// Run explicitly with SKILLEX_CLI pointing to the delivered Skillex Node entry.
-// Do not substitute the catalog's installed CLI: it may predate skill commands.
-assert.ok(process.env.SKILLEX_CLI, 'Set SKILLEX_CLI to the supported Skillex dist/cli.js');
+// Prefer an explicit supported Skillex CLI. Otherwise discover the installed
+// dependency, but refuse its older command surface instead of silently skipping.
+const require = createRequire(import.meta.url);
+const installedCli = join(dirname(require.resolve('@delorenj/skillex/package.json')), 'dist', 'cli.js');
+const cli = resolve(process.env.SKILLEX_CLI || installedCli);
 assert.ok(process.env.TMPDIR, 'Use the provided scratch TMPDIR');
-const cli = resolve(process.env.SKILLEX_CLI);
+const probe = spawnSync(process.execPath, [cli, 'skill', 'commands', '--help'], { encoding: 'utf8' });
+assert.ifError(probe.error);
+assert.equal(probe.status, 0, `Skillex generator unavailable: ${probe.stderr}`);
+assert.match(probe.stdout, /Regenerate a hub's marked command block/, `Unsupported Skillex generator: ${cli}`);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const hub = join(root, 'skills', 'agent-fleet-operations');
 const start = '<!-- skillex:commands:start -->';
