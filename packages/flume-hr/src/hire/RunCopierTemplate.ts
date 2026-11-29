@@ -13,7 +13,7 @@ import { composeSoul, projectBankFor, soulIsReplaceable, soulRolesDir } from "..
 import { readRoleDeclaration } from "../workforce/role";
 import { verifyTrustedCopierIdentity } from "../kernel/preflight";
 import { existingRoleRefusal } from "./ValidateHermesOptions";
-import { resolveHireTicketProvider } from "./PromptForAgentConfig";
+import { resolveHireTicketBinding } from "./PromptForAgentConfig";
 import { copierRegistryPath, preserveCopierRegistryComments } from "./PreserveRegistryComments";
 
 const TICKET_PROVIDER_CREDENTIAL_KEYS = new Set([
@@ -128,7 +128,9 @@ export class RunCopierTemplate extends Command {
     } = ctx;
     let ticketProvider;
     try {
-      ticketProvider = resolveHireTicketProvider(ctx.targetDir, ctx.ticketProvider);
+      const binding = resolveHireTicketBinding(ctx.targetDir, ctx.ticketProvider);
+      ticketProvider = binding.provider;
+      if (binding.skipProvisioning) ctx.skipPlane = true;
     } catch (error) {
       return { success: false, outcome: "failed", message: (error as Error).message };
     }

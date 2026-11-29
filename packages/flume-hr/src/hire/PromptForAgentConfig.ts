@@ -5,8 +5,8 @@ import { Command, type InvokeResult } from "../engine/Command";
 import type { HermesAgentContext, TicketProvider } from "./types";
 import { deriveAgentId, deriveProfileName } from "./types";
 
-/** Resolve the canonical project binding before prompts, credentials, or render effects. */
-export function resolveHireTicketProvider(targetDir: string, requested?: TicketProvider): TicketProvider {
+/** Resolve identity and the canonical negative grant before prompts or effects. */
+export function resolveHireTicketBinding(targetDir: string, requested?: TicketProvider): { provider: TicketProvider; skipProvisioning: boolean } {
   if (requested !== undefined && requested !== "plane" && requested !== "trello") {
     throw new Error(`Unsupported ticket provider: ${requested}; supported: plane, trello`);
   }
@@ -14,7 +14,7 @@ export function resolveHireTicketProvider(targetDir: string, requested?: TicketP
   try {
     manifest = JSON.parse(readFileSync(join(targetDir, ".project.json"), "utf8"));
   } catch (error) {
-    if ((error as { code?: unknown }).code === "ENOENT") return requested ?? "plane";
+    if ((error as { code?: unknown }).code === "ENOENT") return { provider: requested ?? "plane", skipProvisioning: false };
     throw new Error("Cannot read canonical .project.json ticket provider; resolve it before hiring");
   }
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
@@ -24,7 +24,14 @@ export function resolveHireTicketProvider(targetDir: string, requested?: TicketP
   if (binding !== undefined && (!binding || typeof binding !== "object" || Array.isArray(binding))) {
     throw new Error("Canonical ticket_provider must contain an object");
   }
-  const { type, board_id: board } = (binding ?? {}) as Record<string, unknown>;
+  const fields = (binding ?? {}) as Record<string, unknown>;
+  // Provider identity does not make malformed native identity fields safe.
+  for (const field of ["board_id", "workspace"]) {
+    if (fields[field] !== undefined && typeof fields[field] !== "string") {
+      throw new Error(`Canonical ticket_provider.${field} must be a string`);
+    }
+  }
+  const { type, board_id: board, state } = fields;
   if (type !== undefined && type !== "" && type !== "none" && type !== "plane" && type !== "trello") {
     throw new Error(`Unsupported canonical ticket provider: ${String(type)}; supported: plane, trello`);
   }
@@ -32,13 +39,17 @@ export function resolveHireTicketProvider(targetDir: string, requested?: TicketP
     if (requested !== undefined && requested !== type) {
       throw new Error(`Requested ${requested} conflicts with canonical ticket provider ${type}`);
     }
-    return type;
+    return { provider: type, skipProvisioning: state === "skipped" };
   }
   if (board !== undefined && board !== "") {
     throw new Error("Canonical board has no supported ticket provider; resolve its binding before hiring");
   }
-  if (requested) return requested;
+  if (requested) return { provider: requested, skipProvisioning: false };
   throw new Error("Canonical ticket provider is unbound/skipped; select plane or trello explicitly before hiring");
+}
+
+export function resolveHireTicketProvider(targetDir: string, requested?: TicketProvider): TicketProvider {
+  return resolveHireTicketBinding(targetDir, requested).provider;
 }
 
 /**
@@ -75,7 +86,9 @@ export class PromptForAgentConfig extends Command {
     ctx.modelApiMode ??= ""; // inherit shared default profile
     ctx.modelKeyEnv ??= ""; // no profile-scoped credential override
     try {
-      ctx.ticketProvider = resolveHireTicketProvider(ctx.targetDir, ctx.ticketProvider);
+      const binding = resolveHireTicketBinding(ctx.targetDir, ctx.ticketProvider);
+      ctx.ticketProvider = binding.provider;
+      if (binding.skipProvisioning) ctx.skipPlane = true;
     } catch (error) {
       return { success: false, outcome: "failed", message: (error as Error).message };
     }

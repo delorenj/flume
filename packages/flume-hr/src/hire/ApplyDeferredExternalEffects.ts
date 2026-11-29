@@ -5,6 +5,7 @@ import YAML from "yaml";
 import { Command, type InvokeResult } from "../engine/Command";
 import type { HermesAgentContext } from "./types";
 import { scrubInteractiveChannelCredentials, scrubTicketProviderCredentials } from "./RunCopierTemplate";
+import { resolveHireTicketBinding } from "./PromptForAgentConfig";
 
 /**
  * Execute explicitly granted Hermes external phases after local lifecycle
@@ -14,7 +15,15 @@ import { scrubInteractiveChannelCredentials, scrubTicketProviderCredentials } fr
 export class ApplyDeferredExternalEffects extends Command {
   async invoke(): Promise<InvokeResult> {
     const ctx = this.context as HermesAgentContext;
-    const selected = ctx.deferredExternalEffects;
+    let selected = ctx.deferredExternalEffects;
+    if (selected?.ticketBoard) {
+      try {
+        const binding = resolveHireTicketBinding(ctx.targetDir, ctx.ticketProvider);
+        selected = { ...selected, ticketBoard: !binding.skipProvisioning && !ctx.skipPlane };
+      } catch (error) {
+        return { success: false, outcome: "failed", message: (error as Error).message };
+      }
+    }
     if (!selected || (!selected.ticketBoard && !selected.systemd)) {
       return { success: true, outcome: "unchanged", message: "Hermes external effects not selected" };
     }
