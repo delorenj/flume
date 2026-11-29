@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 import YAML from "yaml";
 
 const root = resolve(import.meta.dirname, "..");
-const scratch = mkdtempSync(join(process.env.TMPDIR, "pjan17-flume-binding-"));
+const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "pjan17-flume-binding-"));
 const bundle = join(root, ".pjan17-hire-bindings.mjs");
 const source = "packages/flume-hr/src/hire/";
 try {
