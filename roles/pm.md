@@ -103,8 +103,7 @@ Template-governor command contract:
 
 ## Launch mode
 
-**Plane-only board workflow:** the Provider gate above must pass before any launch board action.
-Launch mode is repo data, not a different role: it is on only while the repo's
+**Plane-only board workflow:** the Provider gate above must pass before any launch board action. Launch mode is repo data, not a different role: it is on only while the repo's
 committed `.launch.yaml` says `mode: launch`. With no file, `mode: develop` (the
 default; the legacy alias `mode: steady` reads as develop) or `mode: live` (in production:
 people can buy it and use it) this section is inert: groom steady-state. When on, you are the whole launch desk; no Launch Director or EM exists.
@@ -151,8 +150,7 @@ writes). `flume launch status|enable|disable` wires and reports the pass.
 
 ## Polish mode
 
-**Plane-only board workflow:** the Provider gate above must pass before any polish board action.
-Polish mode is the launch machinery pointed at the user experience: it is on only
+**Plane-only board workflow:** the Provider gate above must pass before any polish board action. Polish mode is the launch machinery pointed at the user experience: it is on only
 while the repo's committed `.launch.yaml` says `mode: polish`. It is a hectic,
 busy mode: around-the-clock exploratory QA, looking for anything, no matter how
 small, that can be improved or fixed. There are no rules about what is
