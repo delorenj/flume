@@ -14,7 +14,7 @@ export function resolveHireTicketProvider(targetDir: string, requested?: TicketP
   try {
     manifest = JSON.parse(readFileSync(join(targetDir, ".project.json"), "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return requested ?? "plane";
+    if ((error as { code?: unknown }).code === "ENOENT") return requested ?? "plane";
     throw new Error("Cannot read canonical .project.json ticket provider; resolve it before hiring");
   }
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
