@@ -95,6 +95,8 @@ const SUITES = [
   "tests/pjan-86-hermes-deploy-regressions.mjs",
   "tests/skillex-only-config-regressions.mjs",
   "tests/skillex-resync-regressions.mjs",
+  "tests/usage-spec.test.mjs",
+  "tests/hub-commands.integration.test.mjs",
   "tests/company-identity-regressions.mjs",
   "tests/employee-access-regressions.mjs",
   "tests/employee-access-schema-regressions.mjs",
@@ -184,10 +186,10 @@ if (!skipBuild) {
  * by construction -- the adapter is unreachable, so anything that would reach
  * for a board takes its no-credential path instead of creating a real one.
  *
- * `TMPDIR=/tmp` is NOT a convenience. Several suites build a fixture package
- * root under TMPDIR and resolve it against the running CLI; on this host the
- * inherited TMPDIR sits under the real home, which puts the fixture inside a
- * checkout and makes the host answer for it.
+ * Most legacy suites require /tmp for their package-root fixtures. The native
+ * usage and hub-command suites instead need the caller's isolated scratch
+ * TMPDIR; pass that through only for those suites. Do not widen this change to
+ * the operational suites without auditing their fixture resolution.
  */
 const HERMETIC_ENV = {
   PYTHONDONTWRITEBYTECODE: "1",
@@ -220,10 +222,19 @@ for (const [index, step] of steps.entries()) {
   const label = `[${String(index + 1).padStart(2)}/${steps.length}] ${step.name}`;
   process.stdout.write(`${label} ... `);
   const started = Date.now();
+  const nativeUsageSuite = step.script === "tests/usage-spec.test.mjs" ||
+    step.script === "tests/hub-commands.integration.test.mjs";
+  const env = { ...process.env, ...HERMETIC_ENV };
+  if (nativeUsageSuite) {
+    // These suites operate on disposable fixture hubs, not the legacy package-root fixtures.
+    // Never silently skip parity/drift: missing scratch or generator must fail the gate.
+    env.TMPDIR = process.env.TMPDIR ?? "";
+    if (process.env.SKILLEX_CLI) env.SKILLEX_CLI = process.env.SKILLEX_CLI;
+  }
   const run = spawnSync(process.execPath, [step.script], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, ...HERMETIC_ENV },
+    env,
     timeout: SUITE_TIMEOUT_MS,
     maxBuffer: 64 * 1024 * 1024,
   });

@@ -35,25 +35,78 @@ mechanical mapping is exact:
 | job description | `agents/hermes/<title>/role.yaml` |
 | handbook | `flume/contracts/handbook.yaml` |
 
-```
-flume hire <title>                 bring on a new employee for this repo (title defaults to pm)
-flume onboard [title]              re-run the onboarding checklist (refuses a provisioned role dir; see below)
-flume roster  (alias: flume org)   the org chart, and every disagreement between the two registries
-flume record                       which build each employee actually runs, against the configured pin
-flume review [--agent <id>]        performance review across all nine observation domains
-flume handbook validate            authorities, classes, service model, retired modes
-flume audit [repo] [--rules ids]   the employee invariants a repository is subject to
-flume remediate <finding> [repo]   correct one finding
-flume channel list [--employee e]  every employee x platform: status, delta enabled, ref names, live gateway state, active Telegram bot count
-flume channel offline <employee> [--platform p] [--reason ".."] [--apply]   park a channel on purpose (preview unless --apply)
-flume channel online <employee> [--platform p] [--credential-ref op://..] [--apply]   bring it back / rotate to a new bot (getMe-verified)
-flume offboard <employee> [--reason ".."] [--keep-role-dir] [--apply]   the whole exit: retire + identity retired + its candybars archived + desk unserved and archived + role dir removed (pushed) + row archived and removed; gone from roster, status line and Telegram
-flume rehire <employee> [--reason ".."] [--apply]   undo an offboard from its archives: row, desk, role dir (pushed), candybars, member key back; an identity that offboard retired is un-retired (recorded), not one retired earlier
-flume retire <employee> [--reason ".."] [--apply]   take an employee out of service, keep the row: bloodbank.enabled false AND the plane board claim removed (disabling bloodbank alone still wins the board and drops the ticket), live channels parked via channel offline; prints who gets each ticket per board; the gateway restart stays yours
-flume launch status [repo] [--json]   launch mode on a repo: declaration, pm desk, Hermes job, Candybar state, last run
-flume launch enable [repo] [--dry-run] [--schedule "<cron>"]   wire the launch pass (see "Launch mode"); idempotent
-flume launch disable [repo] [--dry-run]   pause the launch pass (mode went steady); keeps manifest and job
-```
+<!-- skillex:commands:start -->
+- `flume`
+- `flume refresh-scheduling-policy` — `--apply`, `--registry <REGISTRY>`, `--fleet-home <FLEET_HOME>`, `--json`
+- `flume hire` — `--definition <DEFINITION>`, `--json`, `-y --yes`, `--target-repo <TARGET_REPO>`, `--purpose <PURPOSE>`, `--tone <TONE>`, `--model-provider <MODEL_PROVIDER>`, `--model-name <MODEL_NAME>`, `--model-base-url <MODEL_BASE_URL>`, `--model-api-mode <MODEL_API_MODE>`, `--model-key-env <MODEL_KEY_ENV>`, `--skip-telegram`, `--email`, `--skip-plane`, `--skip-systemd`, `--local`, `--force-config`, `--dry-run`, `-f --force`
+- `flume onboard` — `--definition <DEFINITION>`, `--employee <EMPLOYEE>`, `--json`, `-y --yes`, `--target-repo <TARGET_REPO>`, `--skip-telegram`, `--skip-plane`, `--skip-systemd`, `--local`, `--dry-run`
+- `flume launch`
+- `flume launch status` — `--json`
+- `flume launch enable` — `--dry-run`, `--schedule <SCHEDULE>`, `--timezone <TIMEZONE>`, `--json`
+- `flume launch disable` — `--dry-run`, `--json`
+- `flume launch employee` — `--cwd <CWD>`
+- `flume mode`
+- `flume mode status` — `--json`
+- `flume mode enable` — `--dry-run`, `--schedule <SCHEDULE>`, `--timezone <TIMEZONE>`, `--json`
+- `flume mode disable` — `--dry-run`, `--json`
+- `flume offboard` — `--reason <REASON>`, `--keep-role-dir`, `--restart`, `--apply`, `--json`
+- `flume rehire` — `--archive <ARCHIVE>`, `--reason <REASON>`, `--no-serve`, `--apply`, `--json`
+- `flume retire` — `--reason <REASON>`, `--archive-desk`, `--apply`, `--json`
+- `flume identity`
+- `flume identity enroll` — `--handle <HANDLE>`, `--as-post`, `--apply`, `--json`
+- `flume identity show` — `--json`
+- `flume identity manifest` — `--project <PROJECT>`, `--markdown`, `--json`
+- `flume identity voice` — `--assign <ASSIGN>`, `--clone <CLONE>`, `--pick <PICK>`, `--force`, `--clear`, `--apply`, `--no-reload`, `--json`
+- `flume identity status` — `--apply`, `--json`
+- `flume identity update` — `--name <NAME>`, `--tone <TONE>`, `--directives-file <DIRECTIVES_FILE>`, `--apply`, `--json`
+- `flume identity provision` — `--apply`, `--only <ONLY>`, `--no-reload`, `--json`
+- `flume identity bind` — `--principal <PRINCIPAL>`, `--instance <INSTANCE>`, `--credential-ref <CREDENTIAL_REF>`, `--attribution-mode <ATTRIBUTION_MODE>`, `--apply`, `--json`
+- `flume identity adopt-actor` — `--board <BOARD>`, `--apply`, `--json`
+- `flume identity suspend` — `--revoke <REVOKE>`, `--apply`, `--json`
+- `flume identity restore` — `--apply`, `--json`
+- `flume identity retire` — `--revoke <REVOKE>`, `--apply`, `--json`
+- `flume identity credentials` — `--json`
+- `flume identity rotate` — `--credential-ref <CREDENTIAL_REF>`, `--principal <PRINCIPAL>`, `--instance <INSTANCE>`, `--apply`, `--json`
+- `flume identity continuity` — `--record`, `--comment <COMMENT>`, `--apply`, `--json`
+- `flume identity readiness` — `--probe <PROBE>`, `--json`
+- `flume identity recent` — `--touch <TOUCH>`, `--at <AT>`, `--source <SOURCE>`, `--apply`, `--json`
+- `flume identity recall` — `--narrow`, `--json`
+- `flume access`
+- `flume access serve` — `--config <CONFIG>`, `--host <HOST>`, `--port <PORT>`
+- `flume access run` — `--cwd <CWD>`
+- `flume access as` — `--cwd <CWD>`
+- `flume access request` — `--service <SERVICE>`, `--resource <RESOURCE>`, `--permission <PERMISSION>`, `--lifetime <LIFETIME>`, `--request-id <REQUEST_ID>`, `--employee <EMPLOYEE>`, `--exec`
+- `flume access receipts` — `--employee <EMPLOYEE>`, `--run <RUN>`, `--since <SINCE>`, `--gateway-proof <GATEWAY_PROOF>`, `--json`
+- `flume access github-inspect` — `--employee <EMPLOYEE>`, `--app-id <APP_ID>`, `--key-ref <KEY_REF>`, `--json`
+- `flume mail`
+- `flume mail list`
+- `flume mail read`
+- `flume comment`
+- `flume comment post` — `--body <BODY>`, `--body-file <BODY_FILE>`, `--marker <MARKER>`, `--review`, `--commit <COMMIT>`, `--path <PATH>`, `--line <LINE>`, `--side <SIDE>`, `--start-line <START_LINE>`, `--position <POSITION>`, `--subject-type <SUBJECT_TYPE>`, `--event <EVENT>`, `--json`
+- `flume comment verify` — `--comment <COMMENT>`, `--json`
+- `flume comment verify-plane` — `--comment <COMMENT>`, `--apply`, `--json`
+- `flume channel`
+- `flume channel offline` — `--platform <PLATFORM>`, `--reason <REASON>`, `--apply`, `--no-reload`, `--json`
+- `flume channel online` — `--platform <PLATFORM>`, `--credential-ref <CREDENTIAL_REF>`, `--app-token-ref <APP_TOKEN_REF>`, `--apply`, `--no-reload`, `--json`
+- `flume channel list` — `--employee <EMPLOYEE>`, `--all`, `--json`
+- `flume channel verify` — `--platform <PLATFORM>`, `--park-rejected`, `--reason <REASON>`, `--apply`, `--no-reload`, `--json`
+- `flume handbook`
+- `flume handbook validate` — `--contract <CONTRACT>`, `--json`
+- `flume handbook bootstrap` — `--force`, `--dry-run`
+- `flume org` — `--agent-registry <AGENT_REGISTRY>`, `--org <ORG>`, `--json`
+- `flume org place` — `--department <DEPARTMENT>`, `--reports-to <REPORTS_TO>`, `--title <TITLE>`, `--apply`, `--json`
+- `flume roster` — `--agent <AGENT>`, `--project-registry <PROJECT_REGISTRY>`, `--agent-registry <AGENT_REGISTRY>`, `--contract <CONTRACT>`, `--deadline-ms <DEADLINE_MS>`, `--live`, `--json`
+- `flume record` — `--agent <AGENT>`, `--project-registry <PROJECT_REGISTRY>`, `--agent-registry <AGENT_REGISTRY>`, `--contract <CONTRACT>`, `--deadline-ms <DEADLINE_MS>`, `--json`
+- `flume review` — `--agent <AGENT>`, `--domain <DOMAIN>`, `--live`, `--baseline <BASELINE>`, `--exit-code`, `--project-registry <PROJECT_REGISTRY>`, `--agent-registry <AGENT_REGISTRY>`, `--contract <CONTRACT>`, `--deadline-ms <DEADLINE_MS>`, `--json`
+- `flume overlay`
+- `flume overlay show` — `--file <FILE>`, `--json`
+- `flume overlay render-config` — `--file <FILE>`
+- `flume lanes`
+- `flume lanes show` — `--file <FILE>`, `--json`
+- `flume lanes get` — `--file <FILE>`
+- `flume audit` — `--employee <EMPLOYEE>`, `--agent <AGENT>`, `--rules <RULES>`, `--json`
+- `flume remediate` — `--agent <AGENT>`, `--all`, `--register-projects`, `--scripts-only`, `--no-reload`, `--dry-run`, `--json`
+<!-- skillex:commands:end -->
 
 `roster`, `record`, `review` and `handbook validate` are strictly read-only, take
 the same option surface (`--agent`, `--contract`, `--project-registry`,

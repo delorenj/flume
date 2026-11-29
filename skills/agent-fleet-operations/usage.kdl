@@ -1,0 +1,670 @@
+name flume
+bin flume
+version "1.0.0"
+about "The workforce: hire, onboard and review the agents that do the work"
+usage "[options] [command]"
+cmd refresh-scheduling-policy help="Refresh only Flume-owned Candybar instruction sections; preview by default" {
+	flag --apply help="Apply safe owned policy changes; never provision or rewrite personas"
+	flag --registry help="Org chart path" {
+		arg <REGISTRY>
+	}
+	flag --fleet-home help="Hermes workforce root" {
+		arg <FLEET_HOME>
+	}
+	flag --json help="Output machine-parseable JSON"
+}
+cmd hire help="Bring on a new employee for this repository, and prove they are seated" {
+	flag --definition help="Hire a portable specialist from its named definition" {
+		arg <DEFINITION>
+	}
+	flag --json help="Output machine-parseable JSON"
+	flag "-y --yes" help="Non-interactive defaults; never overwrites an existing role without --force"
+	flag --target-repo help="Target repo name (default: basename of cwd)" {
+		arg <TARGET_REPO>
+	}
+	flag --purpose help="One-line purpose (default: \"pm agent for <repo>\")" {
+		arg <PURPOSE>
+	}
+	flag --tone help="Personality tone (default: direct; direct | playful | formal | terse)" {
+		arg <TONE>
+	}
+	flag --model-provider help="Inference provider override (\"\" = inherit the shared default)" {
+		arg <MODEL_PROVIDER>
+	}
+	flag --model-name help="Model name override (\"\" = inherit the shared default)" {
+		arg <MODEL_NAME>
+	}
+	flag --model-base-url help="Inference API base URL override (\"\" = inherit the shared default)" {
+		arg <MODEL_BASE_URL>
+	}
+	flag --model-api-mode help="Inference API mode override (\"\" = inherit the shared default)" {
+		arg <MODEL_API_MODE>
+	}
+	flag --model-key-env help="Environment variable name holding the scoped model credential" {
+		arg <MODEL_KEY_ENV>
+	}
+	flag --skip-telegram help="Skip the Telegram wire-up (no BotFather prompt)"
+	flag --email help="Unsupported by the pinned template; rejected before any mutation"
+	flag --skip-plane help="Skip creating or linking the ticket board"
+	flag --skip-systemd help="Skip installing systemd --user units"
+	flag --local help="Local-only: defer ticket-board creation and systemd"
+	flag --force-config help="Merge missing pinned-schema fields into the host config without replacing existing values"
+	flag --dry-run help="Preview what would run; don't execute copier"
+	flag "-f --force" help="Re-render even if agents/hermes/<title>/role.yaml already exists"
+	arg "[title]" help="Job title to hire for" required=#false default=pm
+}
+cmd onboard help="Re-run the onboarding checklist for an existing employee; convergent by contract" {
+	flag --definition help="Refresh a portable specialist from a changed definition" {
+		arg <DEFINITION>
+	}
+	flag --employee help="Refresh the owning workforce agent.yaml" {
+		arg <EMPLOYEE>
+	}
+	flag --json help="Output machine-parseable JSON"
+	flag "-y --yes" help="Non-interactive defaults" default=#true
+	flag --target-repo help="Target repo name (default: basename of cwd)" {
+		arg <TARGET_REPO>
+	}
+	flag --skip-telegram help="Skip the Telegram wire-up"
+	flag --skip-plane help="Skip creating or linking the ticket board"
+	flag --skip-systemd help="Skip installing systemd --user units"
+	flag --local help="Local-only: defer ticket-board creation and systemd"
+	flag --dry-run help="Preview what would run; don't execute copier"
+	arg "[title]" help="Job title to onboard" required=#false default=pm
+}
+cmd launch subcommand_required=#true help="Project mode for a repo's PM (status | enable | disable), or launch a portable employee" {
+	cmd status help="The declared mode, PM desk, wrappers, Hermes job, Candybar state and (in polish mode) the polish metrics for a repo's pass" {
+		flag --json help="Output machine-parseable JSON"
+		arg "[repo]" help="Repository (default: cwd)" required=#false
+	}
+	cmd enable help="Wire the active mode's pass: wrappers, external Hermes job, Candybar manifest, registered and enabled. Needs .launch.yaml `mode: launch` or `mode: polish` and a pm desk. Idempotent; adopts what exists" {
+		flag --dry-run help="Print the plan and change nothing"
+		flag --schedule help="5-field cron for a new or re-scheduled pass (default: the declaration's polish.cadence, else the mode default — hourly 08-22 at a per-repo minute for launch, every 15m for polish; an adopted job keeps a hand-tuned schedule)" {
+			arg <SCHEDULE>
+		}
+		flag --timezone help="IANA timezone for the schedule (default: the job's, else America/New_York)" {
+			arg <TIMEZONE>
+		}
+		flag --json help="Output machine-parseable JSON"
+		arg "[repo]" help="Repository (default: cwd)" required=#false
+	}
+	cmd disable help="Pause the repo's Candybar pass (manifest and Hermes job stay). Use when .launch.yaml goes develop or live" {
+		flag --dry-run help="Print the plan and change nothing"
+		flag --json help="Output machine-parseable JSON"
+		arg "[repo]" help="Repository (default: cwd)" required=#false
+	}
+	cmd employee hide=#true help="Launch Hermes with a portable employee's charter, loadout and personal memory (the default: `flume launch <employee>`)" {
+		flag --cwd help="Working directory (default: caller's current directory)" {
+			arg <CWD>
+		}
+		arg <employee> help="Portable specialist identity"
+		arg "[hermesArgs]…" help="Hermes CLI arguments following --" required=#false var=#true
+	}
+}
+cmd mode subcommand_required=#true help="Project mode for a repo's PM (develop | launch | polish; docs/project-modes.md): status | enable | disable" {
+	cmd status help="The declared mode, PM desk, pass wiring, Candybar state and (in polish mode) the polish metrics" {
+		flag --json help="Output machine-parseable JSON"
+		arg "[repo]" help="Repository (default: cwd)" required=#false
+	}
+	cmd enable help="Wire the active mode's pass: wrappers, external Hermes job, Candybar manifest, registered and enabled. Needs .launch.yaml `mode: launch` or `mode: polish` and a pm desk. Idempotent; adopts what exists" {
+		flag --dry-run help="Print the plan and change nothing"
+		flag --schedule help="5-field cron for a new or re-scheduled pass (default: the declaration's polish.cadence, else the mode default — hourly 08-22 at a per-repo minute for launch, every 15m for polish; an adopted job keeps a hand-tuned schedule)" {
+			arg <SCHEDULE>
+		}
+		flag --timezone help="IANA timezone for the schedule (default: the job's, else America/New_York)" {
+			arg <TIMEZONE>
+		}
+		flag --json help="Output machine-parseable JSON"
+		arg "[repo]" help="Repository (default: cwd)" required=#false
+	}
+	cmd disable help="Pause the repo's Candybar pass (manifest and Hermes job stay). Use when .launch.yaml goes develop or live" {
+		flag --dry-run help="Print the plan and change nothing"
+		flag --json help="Output machine-parseable JSON"
+		arg "[repo]" help="Repository (default: cwd)" required=#false
+	}
+}
+cmd offboard help="An employee leaves: out of service, identity retired, schedules archived, profile unserved, desk archived, role directory removed from its repo, record archived and the row removed (dry run unless --apply)" {
+	flag --reason help="Why; recorded on parked channels, the role-dir commit and the record archive" {
+		arg <REASON>
+	}
+	flag --keep-role-dir help="Leave <repo>/agents/hermes/<role> in its repository"
+	flag --restart help="Finish with one hermes-gateway-restart (not needed when the profile could be unserved)"
+	flag --apply help="Write the change (default is a dry run)"
+	flag --json help="Output machine-parseable JSON"
+	arg <employee> help="Employee id, e.g. 33god-pm"
+}
+cmd rehire help="Undo a flume offboard from its archives: role dir, desk and the exact archived row back; an identity this offboard retired is un-retired (tombstone moved to a recorded history, never deleted) and restored; its revoked gateway key minted again; the role dir committed (path-scoped) and pushed; the candybars it archived unarchived; the profile served. Reports what it would take to put it back in service (dry run unless --apply)" {
+	flag --archive help="The offboard archive to read (default: the newest ~/.hermes/agents-retired/<employee>-<stamp>.yaml)" {
+		arg <ARCHIVE>
+	}
+	flag --reason help="Why; recorded in the role-dir commit, the lifecycle ledger and the rehire receipt" {
+		arg <REASON>
+	}
+	flag --no-serve help="Leave the profile unserved (the gateway picks the desk up at its next restart)" negate=--serve
+	flag --apply help="Write the change (default is a dry run)"
+	flag --json help="Output machine-parseable JSON"
+	arg <employee> help="Employee id of an offboarded employee, e.g. tolt-director"
+}
+cmd retire help="Take an employee out of service but keep their record: bloodbank off, board claim removed, live channels parked, then who gets each ticket" {
+	flag --reason help="Why; recorded as offline_reason on any channel it parks" {
+		arg <REASON>
+	}
+	flag --archive-desk help="Also move the desk to <fleet home>/profiles-retired/ so the shared gateway stops loading it (kept, never deleted)"
+	flag --apply help="Write the change (default is a dry run)"
+	flag --json help="Output machine-parseable JSON (the full record, including the removed plane block)"
+	arg <employee> help="Employee id, e.g. 33god-pm"
+}
+cmd identity subcommand_required=#true help="Company identity: one subject and address per employee, on the definition they already own" {
+	cmd enroll help="Give an existing employee one persistent subject and address on their own definition" {
+		flag --handle help="Handle to enroll under (default: the person's name; immutable once enrolled)" {
+			arg <HANDLE>
+		}
+		flag --as-post help="An unnamed post enrolls as itself: handle and address use its post id (no-op for a named person)"
+		flag --apply help="Write the enrollment (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd show help="Read an employee's company identity; legacy definitions stay readable" {
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd manifest help="FLUME-93: which identity-manifest points the employee holds (vault item, gateway key, Plane, inbox, voice, avatar; Telegram optional), from local evidence only — no provider is asked" {
+		flag --project help="With no employee: the project directory to read .project.json from (default: cwd, searching upward)" {
+			arg <PROJECT>
+		}
+		flag --markdown help="Markdown, as an agent CLI's /identity shows it"
+		flag --json help="Output machine-parseable JSON"
+		arg "[employee]" help="Registry id, unhired specialist, or person name; omitted, every agent the project at --project (default: cwd) declares, its PM first" required=#false
+	}
+	cmd voice help="The voice the employee speaks; --assign <voice> pins an existing Vox voice, --assign <new> --clone \"<who>\" clones one first (voxxy voice clone), --clear inherits the fleet default again (preview unless --apply)" {
+		flag --assign help="Vox voice slug to pin on the employee's desk" {
+			arg <ASSIGN>
+		}
+		flag --clone help="Clone a new Vox voice from a description first (\"Meg from Family Guy\"), saved as the --assign slug" {
+			arg <CLONE>
+		}
+		flag --pick help="--clone only: take the Nth ranked clip (needed unattended for fictional characters)" {
+			arg <PICK>
+		}
+		flag --force help="--clone only: re-clone over an existing Vox voice of that name"
+		flag --clear help="Drop the desk's pin: speak the fleet default (~/.hermes/config.yaml tts.vox.voice)"
+		flag --apply help="Write (and clone); without it, preview only"
+		flag --no-reload help="Write but do not cycle the desk through the gateway" negate=--reload
+		flag --json help="Output machine-parseable JSON"
+		arg "[employee]" help="Registry id, unhired specialist, or person name (default: the desk this runs inside)" required=#false
+	}
+	cmd status help="Record local employment status; provider access is not revoked here; retirement requires identity retire" {
+		flag --apply help="Write the change (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+		arg <status> help="active | suspended (for retired use identity retire)"
+	}
+	cmd update help="FLUME-69: update an employee's persona — display name and charter tone/directives — on the definition they already own. Identity, company identity, bindings, memory banks, skills and desk are proven preserved. Provider display names, vault labels, mailbox and avatars are NOT changed (reported unmanaged). Preview unless --apply" {
+		flag --name help="New display name (the person's name; never derived personality)" {
+			arg <NAME>
+		}
+		flag --tone help="New charter tone sentence" {
+			arg <TONE>
+		}
+		flag --directives-file help="YAML list (or one-per-line) of replacement charter directives" {
+			arg <DIRECTIVES_FILE>
+		}
+		flag --apply help="Write the definition and converge the projection (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name (portable specialists only today)"
+	}
+	cmd provision help="FLUME-56/62: live accounts for an enrolled employee — Access service token, mailbox rule + allowlist, vault item, and the employee's own native Plane user (Pilot enrolls it; Flume binds, adopts and projects the key into the desk) (preview unless --apply)" {
+		flag --apply help="Perform the provider mutations (default is a preview)"
+		flag --only help="Run only this capability group: access (Cloudflare, mailbox, vault) or plane (native Plane user, binding, adoption, desk key). Repeatable. Without it, plane runs only when the provisioning config has a plane: block" default="" {
+			arg <ONLY>
+		}
+		flag --no-reload help="Plane desk projection: write and render the desk, do not cycle the running gateway profile" negate=--reload
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd bind help="FLUME-50/52: bind one provider principal to an enrolled employee, by reference only (preview unless --apply). github: principal = App ID, instance = installation ID, credential-ref = op://<vault>/<item-uuid>/<field-id> of the App private key. plane: principal = the native Plane user UUID, instance = https://<host>/<workspace>, credential-ref = the employee's own PAT by item UUID and field ID (to have the user and key created for you, use `identity provision --only plane`)" {
+		flag --principal help="Provider principal (github: the numeric App ID; plane: the native user UUID)" {
+			arg <PRINCIPAL>
+		}
+		flag --instance help="Provider instance (github: the numeric installation ID; plane: https://<host>/<workspace-slug>)" {
+			arg <INSTANCE>
+		}
+		flag --credential-ref help="op:// reference to the credential; never a value" {
+			arg <CREDENTIAL_REF>
+		}
+		flag --attribution-mode help="native | shared_bot_attributed" {
+			arg <ATTRIBUTION_MODE>
+		}
+		flag --apply help="Write the binding (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+		arg <provider> help="Provider key, e.g. github or plane"
+	}
+	cmd adopt-actor help="FLUME-51/52: record the native actor ID on the employee's binding, as the provider reports it (preview unless --apply). github: the bot user ID of the employee's own App. plane: the native user UUID, verified by Pilot (`px identity verify`) on every --board. Never mints a token" {
+		flag --board help="plane: board identifier or UUID to verify membership on; repeatable, every board must pass" {
+			arg <BOARD>
+		}
+		flag --apply help="Write native_actor_id (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+		arg <provider> help="Provider key; github or plane"
+	}
+	cmd suspend help="FLUME-53: suspend an employee. Status first, then the mailbox allowlist (captured, deleted, verified), then only the --revoke adapters. Reports what is still usable (preview unless --apply)" {
+		flag --revoke help="Also revoke at this provider: cloudflare_access | github | gateway (repeatable)" {
+			arg <REVOKE>
+		}
+		flag --apply help="Perform it (default is a preview that writes nothing)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd restore help="FLUME-53: return a suspended employee to service. Re-puts the captured allowlist record, un-suspends a GitHub installation only if this lifecycle suspended it, and writes status active LAST (preview unless --apply)" {
+		flag --apply help="Perform it (default is a preview that writes nothing)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd retire help="FLUME-53: retire an employee (terminal). Suspend plus the routing rule disabled and a tombstone that outlives `flume offboard`; --revoke all names every revocable adapter. Stored mail is kept (preview unless --apply)" {
+		flag --revoke help="Also revoke at this provider: cloudflare_access | github | gateway (repeatable), or all" {
+			arg <REVOKE>
+		}
+		flag --apply help="Perform it (default is a preview that writes nothing)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd credentials help="FLUME-53: read-only. Every credential the employee holds, what each provider says about it, and complete_revocation (true only if all are revoked or never issued)" {
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd rotate help="FLUME-53: change a binding's credential_ref and nothing else; the principal, instance and native actor stay. The old key is reported manual-action-required, never assumed revoked (preview unless --apply)" {
+		flag --credential-ref help="op:// reference to the new credential; never a value" required=#true {
+			arg <CREDENTIAL_REF>
+		}
+		flag --principal help="Must equal the current principal; a different one is a different identity" {
+			arg <PRINCIPAL>
+		}
+		flag --instance help="Must equal the current instance" {
+			arg <INSTANCE>
+		}
+		flag --apply help="Write the new reference (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+		arg <provider> help="cloudflare_access | github | plane (gateway rotation is FLUME-39)"
+	}
+	cmd continuity help="FLUME-53: is history still pointing at the same person? Compares subject, handle, email, principal, native actor and mailbox prefix with the recorded baseline; rotation and a post move are reported, not broken" {
+		flag --record help="Record the baseline (preview unless --apply)"
+		flag --comment help="Check provenance: <employee>:<uuid> (Plane receipts) or <employee>:<issue|review>:<id> (GitHub); repeatable" {
+			arg <COMMENT>
+		}
+		flag --apply help="With --record: write the baseline"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name"
+	}
+	cmd readiness help="What is unproven about the accounts company identity needs; never ready, never free" {
+		flag --probe help="Measure with read-only GET requests (cloudflare; token from CLOUDFLARE_API_TOKEN)" {
+			arg <PROBE>
+		}
+		flag --json help="Output machine-parseable JSON"
+	}
+	cmd recent help="The recall compass: the named agent's last 5 projects, most-recent-first" {
+		flag --touch help="Record an interaction with this project (preview unless --apply)" {
+			arg <TOUCH>
+		}
+		flag --at help="Interaction timestamp (default: now)" {
+			arg <AT>
+		}
+		flag --source help="Interaction source label" default=manual {
+			arg <SOURCE>
+		}
+		flag --apply help="Write the touch (default is a preview)"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name (must be a NAMED person)"
+	}
+	cmd recall help="Effective personal recall list: write bank, then declared banks most-recently-interacted first" {
+		flag --narrow help="Intersect the declared set with recent projects instead of re-ordering"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id, unhired specialist, or person name (must be a NAMED person)"
+	}
+}
+cmd access subcommand_required=#true help="Employee access: authenticate requests by Cloudflare Access assertion plus a launcher-signed run" {
+	cmd serve help="Run the access facade (fixture grants; GitHub App installation tokens for service github; POST /v1/mail/authorize for the agents-facade Worker's mailbox reads); put Cloudflare Access in front of it" {
+		flag --config help="Access configuration (default: FLUME_ACCESS_CONFIG or ~/.config/flume/employee-access.yaml)" {
+			arg <CONFIG>
+		}
+		flag --host help="Listen host (default: config listen.host or 127.0.0.1)" {
+			arg <HOST>
+		}
+		flag --port help="Listen port (default: config listen.port or 8787)" {
+			arg <PORT>
+		}
+	}
+	cmd run help="Run any command as an enrolled employee with only that employee's access (trusted launcher)" {
+		flag --cwd help="Working directory (default: caller's current directory)" {
+			arg <CWD>
+		}
+		arg <employee> help="Enrolled employee (registry id, desk name or person)"
+		arg <command>… help="Command to run, after --" var=#true
+	}
+	cmd as help="Run a command whose Plane writes (px) are attributed to <employee>: PLANE_API_KEY = its own adopted key reference; nothing else changes. For jobs, workers and scripts acting for an employee outside its desk" {
+		flag --cwd help="Working directory (default: caller's current directory)" {
+			arg <CWD>
+		}
+		arg <employee> help="Enrolled employee (registry id, desk name or person), or `project-pm`: the PM whose project_path contains --cwd"
+		arg <command>… help="Command to run, after --" var=#true
+	}
+	cmd request help="Request access as the launched employee; identity comes from the launcher's environment, never a flag" {
+		flag --service help="Service the access is for" required=#true {
+			arg <SERVICE>
+		}
+		flag --resource help="Resource within the service (github: owner/repo)" required=#true {
+			arg <RESOURCE>
+		}
+		flag --permission help="Permission wanted (repeatable; github: <name>:<read|write>)" required=#true {
+			arg <PERMISSION>
+		}
+		flag --lifetime help="Requested lifetime in seconds (not supported for github)" {
+			arg <LIFETIME>
+		}
+		flag --request-id help="Idempotency key (default: a fresh one)" {
+			arg <REQUEST_ID>
+		}
+		flag --employee help="May only repeat the authenticated employee; anything else is denied" {
+			arg <EMPLOYEE>
+		}
+		flag --exec help="Run the consumer after -- with the granted GitHub token as GH_TOKEN/GITHUB_TOKEN; the token is never printed"
+		arg "[command]…" help="With --exec: the consumer to run, after --" required=#false var=#true
+	}
+	cmd receipts help="FLUME-53: read-only. Join the facade's request, mail, denial and lifecycle records for one employee or run by subject, run_id and operation_id; whitelisted fields only" {
+		flag --employee help="The employee (registry id, desk name or person)" {
+			arg <EMPLOYEE>
+		}
+		flag --run help="One run; adds that subject's lifecycle operations inside the run window" {
+			arg <RUN>
+		}
+		flag --since help="Only records at or after this time" {
+			arg <SINCE>
+		}
+		flag --gateway-proof help="Output of gateway-proof.py check; verified only if verified:true and every token_name is the employee's own consumer" {
+			arg <GATEWAY_PROOF>
+		}
+		flag --json help="Output machine-parseable JSON"
+	}
+	cmd github-inspect help="Read-only discovery of a GitHub App and its installations (app-JWT GETs only; never mints, writes or adopts)" {
+		flag --employee help="Inspect the App in this employee's github binding" {
+			arg <EMPLOYEE>
+		}
+		flag --app-id help="Inspect this App (with --key-ref)" {
+			arg <APP_ID>
+		}
+		flag --key-ref help="op:// reference to the App private key (with --app-id)" {
+			arg <KEY_REF>
+		}
+		flag --json help="Output machine-parseable JSON"
+	}
+}
+cmd mail subcommand_required=#true help="Read the launched employee's own mailbox through the agents-facade Worker; no identity flag, no send" {
+	cmd list help="List the launched employee's messages (id, size, received, from, subject)"
+	cmd read help="Read one of the launched employee's messages (raw)" {
+		arg <id> help="Message id: the 64-hex content hash from `mail list`"
+	}
+}
+cmd comment subcommand_required=#true help="Leave and verify GitHub comments as the launched employee; authorship is whatever GitHub reads back, never text" {
+	cmd post help="Post one marked comment (conversation, or a single-line inline review comment with --review) and read it back from GitHub; at most one POST per invocation" {
+		flag --body help="Comment text" {
+			arg <BODY>
+		}
+		flag --body-file help="Read the comment text from a file" {
+			arg <BODY_FILE>
+		}
+		flag --marker help="Idempotency marker, 8-128 of [A-Za-z0-9._-] (default: a fresh UUID); re-run with the same one after comment-ambiguous" {
+			arg <MARKER>
+		}
+		flag --review help="Post an inline review comment on the PR head instead of a conversation comment"
+		flag --commit help="With --review: the full head SHA being reviewed" {
+			arg <COMMIT>
+		}
+		flag --path help="With --review: the file path" {
+			arg <PATH>
+		}
+		flag --line help="With --review: the single line" {
+			arg <LINE>
+		}
+		flag --side help="With --review: RIGHT (default) or LEFT" {
+			arg <SIDE>
+		}
+		flag --start-line help="Refused: multi-line ranges are unsupported" {
+			arg <START_LINE>
+		}
+		flag --position help="Refused: diff positions are unsupported" {
+			arg <POSITION>
+		}
+		flag --subject-type help="Refused: file-level comments are unsupported" {
+			arg <SUBJECT_TYPE>
+		}
+		flag --event help="Refused: review events are unsupported" {
+			arg <EVENT>
+		}
+		flag --json help="Output machine-parseable JSON"
+		arg <repository> help="owner/repo (must be the repository the token was granted for)"
+		arg <number> help="Pull request or issue number"
+	}
+	cmd verify help="Read each comment from GitHub and report whether the named employees' own distinct bots wrote them (read-only; native-distinct-verified or not-native-distinct)" {
+		flag --comment help="<employee>:<issue|review>:<comment id>, repeatable; any other kind (commit, ...) is unsupported-evidence" required=#true {
+			arg <COMMENT>
+		}
+		flag --json help="Output machine-parseable JSON"
+		arg <repository> help="owner/repo (must be the repository the token was granted for)"
+	}
+	cmd verify-plane help="FLUME-52: read a ticket's comments through Pilot (`px show`) and report whether the named employees' own distinct native Plane users wrote them (read-only on Plane; receipt only with --apply)" {
+		flag --comment help="<employee>:<comment uuid>, repeatable" required=#true {
+			arg <COMMENT>
+		}
+		flag --apply help="Append a receipt to plane-verifications.jsonl (default is read-only)"
+		flag --json help="Output machine-parseable JSON"
+		arg <ref> help="ticket ref, e.g. TEST-14"
+	}
+}
+cmd channel subcommand_required=#true help="An employee's chat channels: park one offline (token rotated out, Telegram's active-bot cap) and bring it back" {
+	cmd offline help="Park a channel: keep the credential reference, pin the platform disabled, record why. Preview unless --apply" {
+		flag --platform help="telegram or slack" default=telegram {
+			arg <PLATFORM>
+		}
+		flag --reason help="Why it is parked; recorded as offline_reason" {
+			arg <REASON>
+		}
+		flag --apply help="Write it (default is a preview)"
+		flag --no-reload help="Do not touch the running gateway; the change is written but not picked up" negate=--reload
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id (or profile name)"
+	}
+	cmd online help="Bring a channel back. With --credential-ref this is the rotation path: the new bot is verified with its platform (getMe) first. Preview unless --apply" {
+		flag --platform help="telegram or slack" default=telegram {
+			arg <PLATFORM>
+		}
+		flag --credential-ref help="op://<vault>/<item-uuid>/<field> of the NEW bot token (default: re-enable the reference already in the delta)" {
+			arg <CREDENTIAL_REF>
+		}
+		flag --app-token-ref help="slack only: op:// reference of the app-level token" {
+			arg <APP_TOKEN_REF>
+		}
+		flag --apply help="Verify, write and re-enable (default is a preview)"
+		flag --no-reload help="Do not touch the running gateway; the change is written but not picked up" negate=--reload
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Registry id (or profile name)"
+	}
+	cmd list help="Every employee x platform: registry status, delta enabled, credential reference present (names only), live gateway state, and how many Telegram bots are active" {
+		flag --employee help="Only this employee" {
+			arg <EMPLOYEE>
+		}
+		flag --all help="Also list deferred channels nobody wired"
+		flag --json help="Output machine-parseable JSON"
+	}
+	cmd verify help="Ask each platform whether every wired bot still exists (Telegram getMe, Slack auth.test; tokens resolved with op, never shown). With --park-rejected, park every live channel whose bot is rejected (deleted in BotFather, revoked). Preview unless --apply" {
+		flag --platform help="telegram or slack (default both)" {
+			arg <PLATFORM>
+		}
+		flag --park-rejected help="Park (flume channel offline) every live channel the platform rejects; an unreachable platform is never a reason to park"
+		flag --reason help="offline_reason for the channels it parks (default: '<Platform> rejected the token on <date> ...')" {
+			arg <REASON>
+		}
+		flag --apply help="Write the parks (default is a preview)"
+		flag --no-reload help="Do not touch the running gateway; the change is written but not picked up" negate=--reload
+		flag --json help="Output machine-parseable JSON"
+		arg "[employee]" help="Only this employee (registry id or profile name); default every employee" required=#false
+	}
+}
+cmd handbook subcommand_required=#true help="Work with the employee handbook: authorities, classes, service model, retired modes" {
+	cmd validate help="Validate the employee handbook and report authorities, classes, service model, and retired modes" {
+		flag --contract help="Validate this contract instead of the tracked one" {
+			arg <CONTRACT>
+		}
+		flag --json help="Emit the fleet JSON v1 envelope"
+	}
+	cmd bootstrap help="Create ~/.config/hermes-agent-template/config.toml with host-correct defaults if missing" {
+		flag --force help="Merge missing pinned-schema fields without replacing existing values"
+		flag --dry-run help="Show what would be written without writing"
+	}
+}
+cmd org help="The org chart: who reports to whom, from the top down" {
+	flag --agent-registry help="Read this agent registry instead of the configured one" {
+		arg <AGENT_REGISTRY>
+	}
+	flag --org help="Read this hierarchy file instead of ~/.hermes/org.yaml" {
+		arg <ORG>
+	}
+	flag --json help="Emit the chart as JSON"
+	cmd place help="Declare a portable specialist's placement in an existing department (preview unless --apply)" {
+		flag --department help="Existing department id" required=#true {
+			arg <DEPARTMENT>
+		}
+		flag --reports-to help="Existing employee id or org CEO; otherwise use department manager" {
+			arg <REPORTS_TO>
+		}
+		flag --title help="Org persona title" {
+			arg <TITLE>
+		}
+		flag --apply help="Publish the owning definition and refresh the employee"
+		flag --json help="Output machine-parseable JSON"
+		arg <employee> help="Owned portable specialist id"
+	}
+}
+cmd roster help="Every employee, one row each: repo, role, board, tickets, live state, errors (read-only)" {
+	flag --agent help="Report only this agent; totals still describe the whole fleet" {
+		arg <AGENT>
+	}
+	flag --project-registry help="Inspect this project registry instead of the configured one" {
+		arg <PROJECT_REGISTRY>
+	}
+	flag --agent-registry help="Inspect this agent registry instead of the configured one" {
+		arg <AGENT_REGISTRY>
+	}
+	flag --contract help="Validate and read this contract instead of the tracked one" {
+		arg <CONTRACT>
+	}
+	flag --deadline-ms help="Fail with TIMEOUT if the whole run has not finished within this budget" {
+		arg <DEADLINE_MS>
+	}
+	flag --live help="Also read live agent state from Redis and ticket counts from the boards"
+	flag --json help="Emit the fleet JSON v1 envelope"
+	arg "[employee]" help="Employee id; the same thing as --agent, in the order the sentence reads" required=#false
+}
+cmd record help="Each employee's employment record: which build they actually run, against the configured pin (read-only)" {
+	flag --agent help="Report only this agent; totals and the verdict still describe the whole fleet" {
+		arg <AGENT>
+	}
+	flag --project-registry help="Inspect this project registry instead of the configured one" {
+		arg <PROJECT_REGISTRY>
+	}
+	flag --agent-registry help="Inspect this agent registry instead of the configured one" {
+		arg <AGENT_REGISTRY>
+	}
+	flag --contract help="Validate and read this contract instead of the tracked one" {
+		arg <CONTRACT>
+	}
+	flag --deadline-ms help="Fail with TIMEOUT if the whole run has not finished within this budget" {
+		arg <DEADLINE_MS>
+	}
+	flag --json help="Emit the fleet JSON v1 envelope"
+	arg "[employee]" help="Employee id; the same thing as --agent, in the order the sentence reads" required=#false
+}
+cmd review help="Performance review: every employee across all nine observation domains, in one read-only invocation" {
+	flag --agent help="Report only this agent; totals still describe the whole fleet, and no child runs for any other agent" {
+		arg <AGENT>
+	}
+	flag --domain help="Report only this domain (registry, project_binding, template_scaffold, profile, runtime, systemd, live_process, bloodbank, release_provenance)" {
+		arg <DOMAIN>
+	}
+	flag --live help="Authorize bounded, read-only host and network observation: run the recipe-owned audit rules per repository"
+	flag --baseline help="Correlate against a prior status document and report every transition (read-only)" {
+		arg <BASELINE>
+	}
+	flag --exit-code help="Project data.health.exit_category onto the process exit: 10 unhealthy, 11 unproven. Default is 0"
+	flag --project-registry help="Inspect this project registry instead of the configured one" {
+		arg <PROJECT_REGISTRY>
+	}
+	flag --agent-registry help="Inspect this agent registry instead of the configured one" {
+		arg <AGENT_REGISTRY>
+	}
+	flag --contract help="Validate and read this contract instead of the tracked one" {
+		arg <CONTRACT>
+	}
+	flag --deadline-ms help="Fail with TIMEOUT if the whole run has not finished within this budget" {
+		arg <DEADLINE_MS>
+	}
+	flag --json help="Emit the fleet JSON v1 envelope"
+	arg "[employee]" help="Employee id; the same thing as --agent, in the order the sentence reads" required=#false
+}
+cmd overlay subcommand_required=#true help="The per-host overlay: values that differ between flume hosts (vault, gateway routes, host config, lane names)" {
+	cmd show help="Validate and summarize this host's overlay (absent means every default, i.e. big-chungus's values)" {
+		flag --file help="Check this overlay file instead of FLUME_HOST_OVERLAY or ~/.config/flume/host-overlay.yaml" {
+			arg <FILE>
+		}
+		flag --json help="Output machine-parseable JSON"
+	}
+	cmd render-config help="Print the host template config (~/.config/hermes-agent-template/config.toml) this host would be bootstrapped with" {
+		flag --file help="Render with this overlay file instead of FLUME_HOST_OVERLAY or the default location" {
+			arg <FILE>
+		}
+	}
+}
+cmd lanes subcommand_required=#true help="The ticket lane names a transition lands in on THIS host: a role.yaml's tracked map under the host overlay" {
+	cmd show help="Show the tracked and effective lane map of each role.yaml" {
+		flag --file help="Resolve with this overlay file instead of FLUME_HOST_OVERLAY or the default location" {
+			arg <FILE>
+		}
+		flag --json help="Output machine-parseable JSON"
+		arg "[role-yaml]…" help="role.yaml files (default: agents/hermes/*/role.yaml of the current repo)" required=#false var=#true
+	}
+	cmd get help="Print one effective lane name (empty when the adapter default applies): the drop-in for a role.yaml `tp_cfg <band>` read" {
+		flag --file help="Resolve with this overlay file instead of FLUME_HOST_OVERLAY or the default location" {
+			arg <FILE>
+		}
+		arg <role-yaml> help="The role.yaml whose ticket_provider block names the board"
+		arg <band> help="One of: backlog, unstarted, started, completed, cancelled"
+	}
+}
+cmd audit help="Compliance audit: every employee invariant this repository is subject to" {
+	flag --employee help="Audit an owned portable specialist without a repository" {
+		arg <EMPLOYEE>
+	}
+	flag --agent help="Narrow supported repository checks to one provisioned employee; requires explicit --rules" {
+		arg <AGENT>
+	}
+	flag --rules help="Comma-separated rule ids; report only these" {
+		arg <RULES>
+	}
+	flag --json help="Output machine-parseable JSON"
+	arg "[repo]" help="Repository to audit (default: cwd)" required=#false
+}
+cmd remediate help="Correct a finding, or every finding this run can correct (--all)" {
+	alias migrate
+	flag --agent help="Narrow supported repository remediation to one provisioned employee" {
+		arg <AGENT>
+	}
+	flag --all help="Correct every fixable failing rule, and report each one it may not touch"
+	flag --register-projects help="Authorize org.project-records to create the project records it reports; without it that rule only says what it would register"
+	flag --scripts-only help="hermes.pm-scaffold only: refresh the role's .scripts/ and nothing else (no SOUL compose, wrapper, .gitignore, runtime seed, profile metadata or registry row)"
+	flag --no-reload help="org.plane-credential only: write and render the desks, do not cycle the running gateway profiles (then run hermes-gateway-restart --reason ... once)" negate=--reload
+	flag --dry-run help="Report what would change without changing it"
+	flag --json help="Output machine-parseable JSON"
+	arg "[finding]" help="Rule id to correct, e.g. hermes.runtime-singleton" required=#false
+	arg "[repo]" help="Repository to correct (default: cwd)" required=#false
+}
