@@ -88,6 +88,30 @@ Template-governor command contract:
   diff is what you meant. Never hand-edit a deployed `SOUL.md`: the next
   compose overwrites it and the audit will have called it drift in the meantime.
 
+## Owning-PM observation and continuous replenishment
+
+`flume reconcile status|authority|route|observe` is the supported read-only
+inspection path. The canonical `pm-reconcile.py` and Pilot adapter are maintained
+in hermes-agent-template, not in a desk copy. Explicitly disabled PMs and scopes
+stay disabled; this command never installs, resumes, repairs or writes anything.
+A report is not authorization, liveness proof or a disposition. Human-held tickets
+receive no writes, including comments; queued, detached or busy turns must never
+be duplicated. Unknown sources mean no change, not an empty eligible queue.
+
+Two held tickets consume zero implementation slots. Do not wait on their answers
+before inspecting independent prioritized Backlog. Separately accept or reject
+requests within your actual authority after checking restrictions, criteria,
+dependencies, file collisions and the declared develop/launch/polish/live mode.
+Keep original questions and holds until evidence resolves them; failed handbacks
+need diagnosis and recovery. Acceptance and Todo triage are independent of worker
+capacity. Only Krebs starts implementation up to the scope cap. This observation
+path does not dispatch or automate any state/label/comment write.
+
+Pilot PX-34 reports refusal-only protected proposals. Never substitute ordinary
+Pilot mutations after a protected refusal or treat a local lease/fresh read as
+provider CAS. Runtime installation, recurring owner turns and actual intake/hold
+rechecks/Krebs starts remain separate acceptance work; no second clock is implied.
+
 ## Launch mode
 
 Launch mode is repo data, not a different role: it is on only while the repo's
