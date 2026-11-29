@@ -45,7 +45,7 @@ import { identityReadiness } from "./workforce/readiness";
 import { employeeManifest, formatManifestMarkdown, formatManifestResult, projectManifest } from "./workforce/manifest";
 import { effectiveRecall, readRecency, touchProject } from "./workforce/recency";
 import { channelList, channelOffline, channelOnline, channelVerify, formatChannelList, formatChannelResult, formatChannelVerify } from "./workforce/channel";
-import { accessConfigPath, execWithGithubToken, githubInspect, loadAccessConfig, printableResult, requestAccess, requestMail, startAccessServer } from "./workforce/access";
+import { accessConfigPath, accessRuntime, execWithGithubToken, githubInspect, loadAccessConfig, printableResult, requestAccess, requestMail, startAccessServer } from "./workforce/access";
 import { githubApiBase, githubEvidence } from "./workforce/github";
 import { formatCommentResult, postComment, verifyComments } from "./workforce/comment";
 import { formatPlaneCommentResult, verifyPlaneComments } from "./workforce/plane";
@@ -671,7 +671,7 @@ accessCmd
     try {
       const configPath = options.config ?? accessConfigPath();
       const { server, url } = await startAccessServer(loadAccessConfig(configPath), { host: options.host, port: options.port, configPath });
-      await writeStdout(`${JSON.stringify({ event: "listening", url, github_api_base: githubApiBase() })}\n`);
+      await writeStdout(`${JSON.stringify({ event: "listening", url, github_api_base: githubApiBase(), runtime: accessRuntime() })}\n`);
       const stop = () => server.close(() => process.exit(0));
       process.once("SIGTERM", stop);
       process.once("SIGINT", stop);

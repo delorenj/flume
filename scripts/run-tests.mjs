@@ -97,6 +97,7 @@ const SUITES = [
   "tests/skillex-resync-regressions.mjs",
   "tests/company-identity-regressions.mjs",
   "tests/employee-access-regressions.mjs",
+  "tests/employee-access-schema-regressions.mjs",
   "tests/employee-access-github-regressions.mjs",
   "tests/employee-access-github-comments-regressions.mjs",
   "tests/company-identity-registry-plane-regressions.mjs",

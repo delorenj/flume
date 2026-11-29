@@ -32,8 +32,13 @@ Order, and nothing writes a grant before step 8:
    (a human token) is `401 missing-machine-identity`.
 3. Map `(iss, common_name)` to exactly one enrolled employee through their
    `company_identity.bindings.cloudflare_access` (`instance` = issuer,
-   `principal` = client id). None is `403 unknown-client`; more than one is
-   `403 ambiguous-client`.
+   `principal` = client id). None in a readable census is `403 unknown-client`;
+   more than one is `403 ambiguous-client`. An unreadable/invalid definition,
+   unreadable census, or missing definition with an identity-bearing registry
+   projection is `503 identity-definitions-unavailable` (fail closed). It cannot
+   prove absence or unique ownership, even for a valid definition beside it.
+   Missing posts with no identity projection do not block the census. Invalid
+   YAML never supplies a fallback identity, subject, handle or binding.
 4. Verify the run assertion in `X-Flume-Run-Assertion`: EdDSA, signed by the
    launcher (`iss: flume-launcher`, `aud: flume-access`, `sub` = subject,
    `jti` = run id, `harness`, 12h expiry). Missing is `401 missing-run`, a bad one
@@ -55,7 +60,73 @@ Order, and nothing writes a grant before step 8:
    `200 approval_required`. The facade never writes the configuration and has no
    approve endpoint: the operator approves by editing the file.
 
-Every fixture result carries `evidence: "fixture"` and `provider: "fixture"`.
+Every fixture result carries `evidence: "fixture"` and `provider: "fixture"`,
+except the pre-provider definition-unavailability diagnostic (`none`/`none`).
+
+## Loaded facade build and schema compatibility (FLUME-108)
+
+`npm run build` embeds a version, `built_at`, and `source_sha256` of the
+HR/core sources, contracts, package manifests and build script. It is an input
+fingerprint, not a Git revision, dependency-lock attestation or proof of live
+provider health. The validator also fingerprints the schema objects it actually
+compiled at module load (including the named-agent, role and company-identity
+schemas). Neither value is read from the checkout when a request arrives.
+
+The `access serve` JSON `listening` line reports `runtime` with these loaded
+build/schema fingerprints, `pid` and `loaded_at`. Access and mail authorization
+responses carry the same `runtime`, including sanitized mapping refusals.
+Inspect the running service's own startup output or a response from that process;
+**a newly invoked CLI, service start time, current Git HEAD or freshly rebuilt
+on-disk bundle is not evidence of what an older process loaded**. Direct-source
+or unsupported custom builds report unknown build identity (`source_sha256` and
+`built_at` null), never guess it from the current checkout. Schema fingerprints
+still identify their compiled schema objects. Older binaries report no metadata;
+absence means unknown, not current. There is no new unauthenticated census or
+identity-inspection route. Pre-authentication errors reveal only public build
+metadata; no definition paths, YAML values, client ids or employee inventory.
+
+Mapping remains after RS256 issuer/audience/expiry validation and before run
+verification. `identity-definitions-unavailable` says the signed client could
+not be resolved safely; it does **not** claim which employee an invalid definition
+would have represented, that its run verified, or that mailbox storage was read.
+It reports `evidence: none`, `provider: none`. Raw schema/YAML errors stay out of
+responses and audit. A genuinely unbound client is distinguishable only when the
+census is readable. A malformed unrelated definition can hide a duplicate
+binding, so it blocks unique ownership too; repair compatibility rather than
+partially parsing its identity or trusting a registry projection.
+
+### Deploy before definition; rollback in reverse order
+
+These are operating instructions for a separately authorized rollout, **not**
+permission to deploy or restart as part of a source-only delivery:
+
+1. Build and deploy compatible facade readers on every access origin **before**
+   writers add fields to employee definitions. Closed schema additions include
+   `department`, `reports_to`, `title` and binding `native_actor_id`. Re-reading the
+   census per request does not reload an already compiled validator.
+2. With explicit rollout authorization, activate the new **access facade** process
+   and verify its own `listening`/response `runtime` matches the intended build
+   and schema fingerprints. Do not restart the shared Hermes gateway. Until a
+   process reports its loaded metadata, its build/schema identity is unknown.
+3. Only then publish definitions using the new fields. Verify a fresh signed
+   access/mail request for the affected employee, a valid success control and an
+   unbound/invalid-assertion denial. Fixture success is not live acceptance.
+4. For rollback, first restore definitions compatible with the old reader using
+   their reviewed owning source, retaining the same subject, handle, bindings,
+   credentials and employment state. Validate those definitions against the
+   rollback reader before activating it; then verify fresh success/denial controls.
+   If no reviewed lossless definition rollback exists, keep the compatible reader
+   or fail closed—do not strip fields as an incident workaround, relax validation,
+   borrow another identity, reprovision or rotate. Local definition changes never
+   revoke provider access. Record loaded metadata again after rollback.
+
+The FLUME-108 regressions use signed synthetic clients through both HTTP dispatch
+routes, historical closed-schema behavior, and a built candidate whose on-disk
+bundle is replaced after startup. They do not roll out `flume-access.service`,
+change provider credentials/policy, or confirm Bluey's live mailbox. That live
+confirmation remains unperformed under source-only scope. The historical
+regression requires Git object `5fe691595057de867ccae38d492720aa30d5f54a`
+(the reader before org-field expansion) to be available locally.
 
 ## What is written, and what never is
 
@@ -204,9 +275,11 @@ bot user; it is recorded in the report but never used for comment authorship, be
 is mutable. Comments are matched on the user ID alone.
 
 **Deploy first.** The binding schema is closed, so a facade running a build without
-`native_actor_id` reads an adopted definition as invalid and answers that employee
-`unknown-client`. Deploy this build and restart `flume-access.service` on every host
-that runs the facade *before* `adopt-actor --apply`.
+`native_actor_id` reads an adopted definition as invalid. Older dispatchers answer
+`unknown-client`; FLUME-108 dispatchers report `identity-definitions-unavailable`.
+Follow the deployment/rollback ordering above: compatible readers must be running
+on every facade origin *before* `adopt-actor --apply`. Source delivery alone does
+not activate a compatible reader or authorize a service restart.
 
 **2. Post.** `flume comment post <owner/repo> <number> (--body | --body-file) [--marker k]`
 is an `--exec` consumer, so the token it uses is the one just granted:
