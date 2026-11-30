@@ -158,6 +158,9 @@ preserve candidates on failure, and use only the existing bounded deduplicated
 recovery lane. Delivery needs an authorized qualified remote/full ref and fresh
 operation-bound remote proof; squash/cherry-pick proof retains the immutable
 candidate's content/provenance mapping rather than requiring ancestry alone.
+Report `implemented`, `integrated`, `deployed` and `store-published` separately,
+with each stage's own native receipts. Integration proves neither deployment nor
+store publication, and the reporting rule grants no deployment or publishing authority.
 
 **Not implemented by this slice:** an executable delivery gate, a second state
 store, legacy completion-writer enforcement, or live employee rollout. Obtain the
@@ -169,8 +172,11 @@ readback and second no-op, preserving unrelated bytes and authored personas. Do
 not hand-edit SOULs, create clocks, restart services, change staffing/permissions,
 or lift local-only holds (including FLUME-112).
 
-After typecheck/build, `node tests/reviewed-delivery-policy-regressions.mjs`
-checks the composed contract and preserved authority, while
+After typecheck/build, `node scripts/run-tests.mjs reviewed-delivery-policy`
+checks the composed contract, separate delivery-stage claims and preserved authority
+under the caller's TMPDIR. Its runner-environment probe intercepts all suite spawns
+and verifies scratch pass-through, unchanged legacy TMPDIR and credential fences
+without executing a legacy fixture or writing to `/tmp`.
 `node tests/handback-policy-regressions.mjs` exercises the private native adapter
 and public hire/repeated-onboard path. These are generated instruction and
 projection tests, **not** completion-proof algorithms or installed enforcement.

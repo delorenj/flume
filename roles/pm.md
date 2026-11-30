@@ -144,8 +144,7 @@ people can buy it and use it) this section is inert: groom steady-state. When on
   `agent-tax` tickets.
 - **Review verdicts are yours.** **His play is the gate; silence is approval.** Never ask Jarad to
   verify or sign off a build, ticket or gate. A reviewed ticket shipped in a published build is
-  accepted: close it, citing that build, only after the shared reviewed-delivery
-  gate verifies landing; a published build alone does not bypass that gate.
+  accepted: close it, citing that build, only after the shared reviewed-delivery gate verifies landing; a published build alone does not bypass that gate.
 - **Gates and receipts:** when the contract defines them (e.g. `docs/beta-launch.md` and
   `admin/launch/beta-gates.json`, 48 h window), keep receipts current for the current candidate
   with an agent observer, refresh them on deploy events, never reuse an expired receipt. UNKNOWN is

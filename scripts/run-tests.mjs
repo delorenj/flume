@@ -190,9 +190,9 @@ if (!skipBuild) {
  * for a board takes its no-credential path instead of creating a real one.
  *
  * Most legacy suites require /tmp for their package-root fixtures. The native
- * usage and hub-command suites instead need the caller's isolated scratch
- * TMPDIR; pass that through only for those suites. Do not widen this change to
- * the operational suites without auditing their fixture resolution.
+ * usage, hub-command and reviewed-delivery-policy suites support the caller's
+ * isolated scratch TMPDIR; pass that through only for those audited suites. Do
+ * not widen this change to operational suites without auditing fixture resolution.
  */
 const HERMETIC_ENV = {
   PYTHONDONTWRITEBYTECODE: "1",
@@ -228,12 +228,11 @@ for (const [index, step] of steps.entries()) {
   const nativeUsageSuite = step.script === "tests/usage-spec.test.mjs" ||
     step.script === "tests/hub-commands.integration.test.mjs";
   const env = { ...process.env, ...HERMETIC_ENV };
-  if (nativeUsageSuite) {
-    // These suites operate on disposable fixture hubs, not the legacy package-root fixtures.
-    // Never silently skip parity/drift: missing scratch or generator must fail the gate.
+  if (nativeUsageSuite || step.script === "tests/reviewed-delivery-policy-regressions.mjs") {
+    // These audited suites support caller scratch, not legacy package-root fixtures.
     env.TMPDIR = process.env.TMPDIR ?? "";
-    if (process.env.SKILLEX_CLI) env.SKILLEX_CLI = process.env.SKILLEX_CLI;
   }
+  if (nativeUsageSuite && process.env.SKILLEX_CLI) env.SKILLEX_CLI = process.env.SKILLEX_CLI;
   const run = spawnSync(process.execPath, [step.script], {
     cwd: root,
     encoding: "utf8",

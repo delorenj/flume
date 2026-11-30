@@ -1,28 +1,30 @@
-# FLUME-128 independent review request
+# FLUME-128 focused same-reviewer verification request
 
-Review the candidate on branch `feat/FLUME-128-reviewed-delivery-policy` in `/home/delorenj/code/33GOD/flume/.worktrees/feat-FLUME-128-reviewed-delivery-policy`, compared with base `9612fe203ec4739f797430a1998989f88cc6d57f`. Inspect the committed tip, not shared-main dirt. The parent supervisor owns independent review/landing sequencing; no push, merge, board writes or live composition is authorized in this review.
+## Scope
 
-## Blind Hunter layer
+The independent combined specification/quality review of exact tip `5f4910081f4ab1263ac3e232899f738a1eac905e` is complete at `/home/delorenj/.local/state/flume/checkpoints/FLUME-128-independent-review/REVIEW.md`. It requests three bounded corrections before landing. Verify only the correction commit after that tip on branch `feat/FLUME-128-reviewed-delivery-policy`, worktree `/home/delorenj/code/33GOD/flume/.worktrees/feat-FLUME-128-reviewed-delivery-policy`. Preserve valid unchanged reviews and checks; do not repeat the full implementation or independent review. Parent owns verification/landing sequencing; no push, merge, board writes or live composition is authorized here.
 
-Conduct a review of the changed files in this worktree. Inspect them directly before reviewing. Look for what is missing, not only what is wrong. Compute finding floor N = min(floor(sqrt(kB) + 1), 10), where kB is the changed content's size in kilobytes. State the arithmetic in one line, then find at least N issues to fix or improve. Output a Markdown list of findings only, without severity/priority/ranking. If content is empty, say so. Do not invoke a skill or spawn more subagents; return findings as text, not through a findings-reporting tool. Use the same model level as the implementation session (`automaticai/auto/subagent`).
+## Corrections to verify
 
-## Acceptance-oriented adversarial focus for parent
+1. `roles/_base.md` now distinguishes `implemented`, `integrated`, `deployed` and `store-published` claims and their respective native receipts: implementation/check results, fresh remote integration proof, actual deployment/readback and store-confirmed publication. Integration proves neither deployment nor store publication; missing evidence stays unverified, publication restrictions remain, and the rule grants no deployment/publishing authority. The focused suite checks exact canonical bytes and all substantive clauses across active/fallback/named/unnamed outputs and portable full requests, with negative mutations for each stage, receipt and authority boundary.
+2. `scripts/run-tests.mjs` lets only the newly added scratch-compatible suite inherit caller TMPDIR, alongside existing native scratch suites. Legacy TMPDIR and credential/transport fences are unchanged. The focused suite executes a real runner-construction probe with all suite `spawnSync` calls intercepted: new suite and native suites retain caller scratch, representative legacy handback still receives `/tmp`, credential fences remain. No legacy fixture executes and the probe writes no `/tmp` fixture. A separate normal runner invocation actually runs reviewed-delivery under caller scratch with ordinary typecheck/build gates.
+3. `roles/pm.md` joins the two added continuation lines with one space, preserving every word. Actual launch-mode run now reports 57 lines, matching the independently verified base; its existing 44-line cap is not changed or bypassed.
 
-- No invented 33GOD-151/PX-41 executable interface, installed checker, schema or state store. Legacy completion writers require the eventual authoritative gate but are not falsely claimed fixed now.
-- Qualified accepted target, fresh operation-bound remote OID evidence, content/provenance squash/cherry-pick proof, unknown/refusal preservation, explicit immutable lineage.
-- Prompt accountable-owner integration, scope-valid independent review reuse, no duplicate implementation/sign-off on integration-only failure, no PM merge approval or widened permissions.
-- Source policy uses the existing bounded shared handback section so all active repo/fallback roles and full portable projections inherit it. Narrow scheduling refresh remains unchanged.
-- Explicit local-only/no-publication/no-commit and FLUME-112 remain; no live apply, restarts, clocks, staffing or authored-persona overrides.
-- PJAN-242 inventory and owner contract remain prerequisites; per-target native preview/apply/readback/no-op receipts are future rollout gates, not completed rollout.
+README and spec notes describe these source/test changes and the real review state. Findings 4-5 stay nonblocking follow-ups outside the user's exact three-finding scope; the independent 64-case exact-base upgrade check is valid unchanged evidence. Findings 6-7 remain full-ticket external acceptance, not new implementation scope.
 
-## Actual implementation checks
+## Actual affected checks
 
-Typecheck and build exit 0. Focused reviewed-delivery suite exit 0: five groups, nine instruction scenarios, sixteen composed outputs across seven active roles plus fallback (named/unnamed), six retired refusals, portable request and historical recomposition checks, authority assertions and clause-level mutation negatives.
+| Command | Actual result |
+| --- | --- |
+| `node scripts/run-tests.mjs reviewed-delivery-policy` | exit 0; normal typecheck and build gates both pass; 1 suite passes |
+| `node tests/reviewed-delivery-policy-regressions.mjs` | exit 0; 6 groups, 10 instruction scenarios, 16 composed outputs, 6 retired refusals; runner probe passes |
+| `node tests/handback-policy-regressions.mjs` | exit 0; 8 groups, 18 generated consumers; real private Python adapter and built public hire/repeated-onboard preview/apply/readback/no-op; persona and unrelated-state preservation |
+| `node tests/pm-launch-mode.mjs` | exit 1 at pre-existing `<=44` cap, now 57 lines, same as exact base rather than prior candidate's 58 |
+| `node --check scripts/run-tests.mjs` and `node --check tests/reviewed-delivery-policy-regressions.mjs` | exit 0 |
+| `git diff --check` | exit 0 |
 
-Existing handback suite exit 0: eight groups, eighteen consumers, real private Python adapter and built public hire/repeated onboard preview/apply/readback/no-op, persona and unrelated-state preservation. Scheduling policy (15 groups), policy refresh (6 groups), PM copy gate, named-agent and role-contract suites exit 0.
+The correction harness uses caller active-profile scratch and fences production credentials/transports. Raw logs/results and projection receipts are in `/home/delorenj/.local/state/flume/checkpoints/FLUME-128-reviewed-delivery-policy-worker/review-fixes-checks/`. The runner probe is intentionally intercepted environment-construction evidence, not a claim that legacy/native suites ran inside that probe. Other unchanged independent review/check evidence is retained, not rerun. Full aggregate suite not run.
 
-`tests/pm-launch-mode.mjs` remains red at its pre-existing `<=44` launch-section line cap: exact base exits 1 at 57 lines; candidate exits 1 at 58 after a new explicit delivery-verification clause. No suite cap was weakened. Parent should assess whether to accept bounded pre-existing debt separately or require an owned follow-up. Full aggregate suite not run.
+## Remaining boundaries
 
-Template test dependency was materialized from the exact committed gitlink `2c655fd9bff05864c2501419977e2ac2f8dc9a87` via read-only `git archive` into the isolated worktree. No template source or gitlink changes. Installed ancestor node dependencies were used without install/lockfile changes. All fixture temp directories use the active profile scratch; live transport/credential paths were fenced in the check runner.
-
-No independent reviewer has run inside this worker (the runtime has no delegation tool). This file supplies the requested external review prompt; the spec stays in-review, not done. Commit is a review candidate, not a completion claim.
+No actual executable delivery gate, legacy-writer enforcement, source remote integration or live employee rollout is established by this slice. Obtain the published 33GOD-151/PX-41 schema/command/result contract and owner execution receipts before binding; PJAN-242 inventory gates any authorized per-target native rollout/readback/no-op. FLUME-112 stays local-only. No fabricated checker, second store, persona override, manual SOUL, new clock, restart, staffing or permission change. Spec stays in-review pending focused same-reviewer verification; this commit is a local source candidate only.

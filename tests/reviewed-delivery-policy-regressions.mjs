@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +22,7 @@ const scenarios = [
   ["squash and cherry-pick content/provenance", /not ancestry alone/, /owner-supported proof/, /squash or cherry-pick may land without candidate ancestry/, /retain the original immutable candidate and its evidence-bound mapping/, /Neither absent ancestry alone nor an identical tree or patch alone settles delivery/, /Rewrites retain explicit candidate lineage/],
   ["candidate-preserving bounded recovery", /Failed checks, conflicts, target drift and rejected pushes preserve the candidate and evidence/, /concrete failure, owner and next bounded action/, /revalidate the remote target before destructive cleanup/, /Krebs' existing deduplicated recovery\/ownership path/, /not another implementer, repeated sign-off, a duplicate job or a private retry clock/],
   ["unknown protections never permit cleanup", /Missing worker\/hold evidence is unknown, never idle/, /Done\/Cancelled status does not authorize deleting unique, dirty, untracked or unpublished work/, /including FLUME-112, stays local/],
+  ["delivery stages require separate native receipts", /`implemented`, `integrated`, `deployed` and `store-published` are distinct claims, each requiring its own native receipts/, /implementation\/check results, fresh verified remote integration proof, actual deployment\/readback receipts, and the store's confirmed publication receipt, respectively/, /Integration proves neither deployment nor store publication/, /Report missing evidence as unverified, not as a later stage/, /grant no deployment or publishing authority and never relax publication restrictions/],
   ["rollout is separate evidence", /not proof of runtime enforcement or employee installation/, /PJAN-242's authoritative target inventory/, /native per-target preview\/apply/, /read back the instructions actually loaded/, /unchanged second preview\/no-op and preserve unrelated bytes/, /Never override an authored persona, hand-edit a deployed SOUL, widen permissions, hire staff, add clocks or restart services/, /missing\/refused targets and remaining prerequisites/],
   ["existing restrictive handback survives", /Explicit local-only, no-publication and no-commit instructions remain binding/, /no-publication means no push, upload, PR or deployment/, /NEVER authorizes stashing, resetting, checking out, committing or discarding another agent's changes/, /never widen authority or start a new clock/],
 ];
@@ -109,8 +111,49 @@ try {
     assert.equal(declarations.find(({ role }) => role === "review").front.behavior.may_merge, true);
     assert.match(readFileSync(join(root, "roles/_base.md"), "utf8"), /This does not change who may implement, review, approve or integrate/);
   });
+  check("real runner preserves reviewed-delivery scratch and fences without executing legacy suites", () => {
+    const callerScratch = join(work, "runner-scratch");
+    mkdirSync(callerScratch);
+    const scripts = ["tests/reviewed-delivery-policy-regressions.mjs", "tests/handback-policy-regressions.mjs", "tests/usage-spec.test.mjs", "tests/hub-commands.integration.test.mjs"];
+    const probe = `
+      import assert from "node:assert/strict";
+      import childProcess from "node:child_process";
+      import { syncBuiltinESMExports } from "node:module";
+      const scripts = ${JSON.stringify(scripts)};
+      childProcess.spawnSync = (command, args, options) => {
+        assert.equal(command, process.execPath);
+        assert.equal(args.length, 1);
+        const script = args[0];
+        assert.ok(scripts.includes(script), "unexpected runner child: " + script);
+        const expectedScratch = script === "tests/handback-policy-regressions.mjs" ? "/tmp" : process.env.TMPDIR;
+        assert.equal(options.env.TMPDIR, expectedScratch, script);
+        for (const key of ["PLANE_API_KEY", "PLANE_DEFAULT_API_KEY", "PLANE_33GOD_API_KEY", "PLANE_AUTOMATICAI_API_KEY", "PLANE_INTELLIFORIA_API_KEY", "PLANE_LASERTOAST_API_KEY", "TRELLO_KEY", "TRELLO_API_KEY", "TRELLO_TOKEN"]) assert.equal(options.env[key], "", key);
+        assert.equal(options.env.PYTHONDONTWRITEBYTECODE, "1");
+        assert.equal(options.env.FLUME_HOST_OVERLAY, "none");
+        assert.equal(options.env.FLUME_CANDYBAR_API_URL, "http://127.0.0.1:9");
+        assert.equal(options.env.FLUME_CANDYBAR_BIN, "false");
+        assert.ok(options.env.HERMES_FLEET_ENV.endsWith("/scripts/no-such-fleet.env"));
+        assert.ok(options.env.FLUME_GATEWAY_TOKENS_BIN.endsWith("/scripts/no-such-gateway-tokens.py"));
+        console.log("RUNNER_ENV_PROBE " + JSON.stringify({ script, caller: process.env.TMPDIR, child: options.env.TMPDIR, executed: false }));
+        return { status: 0, stdout: "", stderr: "" };
+      };
+      syncBuiltinESMExports();
+      process.argv = [process.execPath, ${JSON.stringify(join(root, "scripts/run-tests.mjs"))}, "--no-typecheck", "--no-build", ...scripts];
+      await import(${JSON.stringify(pathToFileURL(join(root, "scripts/run-tests.mjs")).href)});
+    `;
+    const run = spawnSync(process.execPath, ["--input-type=module", "--eval", probe], {
+      cwd: root, encoding: "utf8", timeout: 30_000,
+      env: { ...process.env, TMPDIR: callerScratch, PLANE_API_KEY: "fixture-must-be-blanked", TRELLO_TOKEN: "fixture-must-be-blanked" },
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const receipts = [...run.stdout.matchAll(/RUNNER_ENV_PROBE (\{[^\n]+\})/gu)].map(match => JSON.parse(match[1]));
+    assert.deepEqual(receipts.map(receipt => receipt.script).sort(), [...scripts].sort());
+    assert.ok(receipts.every(receipt => receipt.executed === false && receipt.caller === callerScratch));
+    assert.equal(receipts.find(receipt => receipt.script === scripts[0]).child, callerScratch);
+    console.log("runner proof: reviewed-delivery/native scratch retained; legacy /tmp unchanged; credential fences retained; all suite spawns intercepted, no /tmp fixture writes");
+  });
   check("contract guard rejects removed requirements and duplicate policy rather than blessing stale output", () => {
-    for (const phrase of ["including legacy", "operation-bound", "squash or cherry-pick", "FLUME-112", "PJAN-242"]) {
+    for (const phrase of ["including legacy", "operation-bound", "squash or cherry-pick", "FLUME-112", "PJAN-242", "`implemented`", "`integrated`", "`deployed`", "`store-published`", "native receipts", "implementation/check results", "fresh verified remote integration proof", "deployment/readback receipts", "store's confirmed publication receipt", "Integration proves neither", "Report missing evidence as unverified", "no deployment or publishing authority", "never relax"]) {
       assert.ok(policy.includes(phrase));
       assert.throws(() => assertScenarios(policy.replace(phrase, "REMOVED")), assert.AssertionError);
     }

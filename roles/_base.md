@@ -165,6 +165,14 @@ sessions; no terminal or person watching is required.
   evidence is unknown, never idle or permission to remove work. Done/Cancelled
   status does not authorize deleting unique, dirty, untracked or unpublished work.
   An explicitly held local-only candidate, including FLUME-112, stays local.
+- **Report delivery stages separately.** `implemented`, `integrated`, `deployed`
+  and `store-published` are distinct claims, each requiring its own native receipts:
+  implementation/check results, fresh verified remote integration proof, actual
+  deployment/readback receipts, and the store's confirmed publication receipt,
+  respectively. Integration proves neither deployment nor store publication.
+  Report missing evidence as unverified, not as a later stage. These reporting
+  requirements grant no deployment or publishing authority and never relax
+  publication restrictions.
 - **Separate source, binding and rollout.** Completion of this source policy is not
   proof of runtime enforcement or employee installation. PJAN-242's authoritative
   target inventory and the published owner contract are prerequisites to the live
