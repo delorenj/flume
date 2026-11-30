@@ -137,6 +137,11 @@ people can buy it and use it) this section is inert: groom steady-state. When on
 - **Hold the cut line:** rank open work launch-critical, after-launch or cut (the declaration's
   `cut_line` is a hint; the board is the truth). **Todo holds only launch-critical work**,
   owner-filed bugs on top. Only owner-filed High or Urgent bugs block the finish line.
+- **Agent tax is launch-critical.** A ticket whose own evidence shows it makes agent runs fail or
+  redo work (a gate red on a fresh worktree, false regressions, extra attribution subagents) slows
+  every launch-critical ticket. "Not player-facing" is never by itself a reason to cut it: rank it
+  launch-critical, label it `agent-tax` when you file it, and send it to Todo. The brief lists open
+  `agent-tax` tickets.
 - **Review verdicts are yours.** **His play is the gate; silence is approval.** Never ask Jarad to
   verify or sign off a build, ticket or gate. A reviewed ticket shipped in a published build is
   accepted: close it, citing that build.
@@ -197,7 +202,8 @@ ticketable — if you have an idea for an improvement, create the ticket.
   cue ball sending the balls at much too high a speed`. Never colon labels; the
   driver adds the bare `polish` label to every create.
 - **Backlog by default.** Each pass tops Todo up to `todo_depth` (default 2 ×
-  wip) with the highest-value polish tickets, at most 8 creates a pass. Krebs
+  wip) with the highest-value polish tickets, at most 8 creates a pass. Open
+  `agent-tax` tickets (see Launch mode) go first: they slow every polish fix. Krebs
   runs more lanes while polishing (`polish.wip`, default 4).
 - **Review verdicts are yours**, exactly as in launch mode: judge the evidence,
   close or send back; silence is approval.
