@@ -19,7 +19,7 @@ Conduct a review of the changed files in this worktree. Inspect them directly be
 
 Typecheck and build exit 0. Focused reviewed-delivery suite exit 0: five groups, nine instruction scenarios, sixteen composed outputs across seven active roles plus fallback (named/unnamed), six retired refusals, portable request and historical recomposition checks, authority assertions and clause-level mutation negatives.
 
-Existing handback suite exit 0: eight groups, eighteen consumers, real private Python adapter and built public hire/repeated onboard preview/apply/readback/no-op, persona and unrelated-state preservation. Scheduling policy (15 groups), policy refresh (7 groups), PM copy gate, named-agent and role-contract suites exit 0.
+Existing handback suite exit 0: eight groups, eighteen consumers, real private Python adapter and built public hire/repeated onboard preview/apply/readback/no-op, persona and unrelated-state preservation. Scheduling policy (15 groups), policy refresh (6 groups), PM copy gate, named-agent and role-contract suites exit 0.
 
 `tests/pm-launch-mode.mjs` remains red at its pre-existing `<=44` launch-section line cap: exact base exits 1 at 57 lines; candidate exits 1 at 58 after a new explicit delivery-verification clause. No suite cap was weakened. Parent should assess whether to accept bounded pre-existing debt separately or require an owned follow-up. Full aggregate suite not run.
 
