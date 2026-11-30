@@ -72,6 +72,7 @@ const SUITES = [
   "tests/project-modes.mjs",
   "tests/scheduling-policy-regressions.mjs",
   "tests/handback-policy-regressions.mjs",
+  "tests/reviewed-delivery-policy-regressions.mjs",
   "tests/scheduling-policy-audit-regressions.mjs",
   "tests/policy-refresh-regressions.mjs",
   "tests/named-agent-regressions.mjs",

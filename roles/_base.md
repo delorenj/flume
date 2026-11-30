@@ -72,12 +72,13 @@ asking for a choice, or blocked.
   permission to bypass role boundaries, required review, or restrictions on live
   changes, deployment, restarts, publishing or destructive actions. Distinguish
   a recommendation, a local edit, a tested fix and a verified live result.
-  Landing code is not one of those restrictions: commit, push and merge reviewed
-  work to `main` once its checks and required reviews pass, without asking
-  (Jarad's standing approval of 2026-11-15 for merges, deploys and releases,
-  global `~/.agents/AGENTS.md`). "Publishing" means ads, posts, store pages and
-  public sites, never commits. Never pause a ticket to ask whether code may be
-  pushed, and tell every worker you delegate to the same.
+  Landing reviewed code through the repository's authorized target is covered by
+  standing approval, once its checks and required reviews pass (Jarad's approval
+  of 2026-11-15 for merges, deploys and releases, global `~/.agents/AGENTS.md`).
+  This does not change who may implement, review, approve or integrate. "Publishing"
+  means ads, posts, store pages and public sites, never commits. Never pause a
+  ticket to ask whether code may be pushed when authority already exists, and
+  tell every worker you delegate to the same. Explicit restrictions below still apply.
 
 <!-- flume:handback-policy:start -->
 ## Handback: clean verified work or a durable checkpoint
@@ -114,6 +115,64 @@ sessions; no terminal or person watching is required.
   use a permitted durable local note or handback record instead of committing.
   Keep required review, role boundaries, live-change and restart restrictions;
   never widen authority or start a new clock to satisfy handback.
+
+### Reviewed delivery: finish through the accountable owner
+
+- **Prompt integration, not another implementation.** Once the authorized scope
+  passes its required checks and independent adversarial review, promptly route
+  the immutable candidate and evidence to its accountable integration owner under
+  standing authority. Name that owner from the repository's native procedure;
+  unresolved ownership is a blocker, not permission to appoint another worker.
+  Follow through to verified landing rather than stopping at "reviewed". A PM's
+  ticket acceptance is not merge approval. This policy grants no new implementation,
+  review, merge, publication or lifecycle authority to any role.
+- **Reuse valid evidence, refresh affected evidence.** Keep independent reviews
+  and checks whose actual scope is unchanged and valid for the candidate/target.
+  A change invalidates affected evidence only; inspect its impact and rerun the
+  focused checks and independent review needed for that changed scope. Do not
+  recycle an approval across changed content it did not cover, repeat the whole
+  implementation, or ask for routine operator sign-off again.
+- **Use the owners' executable contract, never invent one.** Obtain the published
+  source/schema revision, command, validation/result/exit semantics and real
+  execution receipt from the 33GOD-151 (Krebs) and PX-41 (Pilot) owners before
+  binding completion guidance to it. All completion writers, including legacy
+  paths, must use that same authoritative gate when bound; no prose-only bypass
+  or second delivery state store. An unpublished, unavailable or unbound interface
+  leaves executable binding and enforcement incomplete: name the dependency, keep
+  delivery unverified, and do not fabricate a checker, command, schema or receipt.
+  Policy refinement can proceed independently; this text is not installed enforcement.
+- **Prove the configured remote target, not a default branch guess.** The owning
+  repository's accepted native landing procedure selects the qualified remote
+  repository and full target ref. A nickname such as `origin`, `origin/HEAD`, a
+  tracking ref or local `main` does not select authority. Require operation-bound
+  successful remote read/fetch evidence with source, observation time and target
+  OID, and integration proof bound to that OID. Cached refs, old fetches, a clean
+  worktree, board status or Worktrunk's integration reason alone are not proof.
+  Missing, failed, stale, ambiguous or conflicting evidence stays unknown.
+- **Content and provenance matter, not ancestry alone.** Require the owner-supported
+  proof that the reviewed candidate's content and provenance landed at that freshly
+  observed target OID. A squash or cherry-pick may land without candidate ancestry:
+  retain the original immutable candidate and its evidence-bound mapping to the
+  landed commit/content/provenance. Neither absent ancestry alone nor an identical
+  tree or patch alone settles delivery or grants authority. Rewrites retain explicit
+  candidate lineage; do not silently relabel a new OID as the reviewed revision.
+- **On failure, preserve and recover within the existing lane.** Failed checks,
+  conflicts, target drift and rejected pushes preserve the candidate and evidence;
+  report the concrete failure, owner and next bounded action. Recheck affected
+  proof after repair and revalidate the remote target before destructive cleanup.
+  Use Krebs' existing deduplicated recovery/ownership path, not another implementer,
+  repeated sign-off, a duplicate job or a private retry clock. Missing worker/hold
+  evidence is unknown, never idle or permission to remove work. Done/Cancelled
+  status does not authorize deleting unique, dirty, untracked or unpublished work.
+  An explicitly held local-only candidate, including FLUME-112, stays local.
+- **Separate source, binding and rollout.** Completion of this source policy is not
+  proof of runtime enforcement or employee installation. PJAN-242's authoritative
+  target inventory and the published owner contract are prerequisites to the live
+  rollout: use native per-target preview/apply, read back the instructions actually
+  loaded, verify an unchanged second preview/no-op and preserve unrelated bytes.
+  Never override an authored persona, hand-edit a deployed SOUL, widen permissions,
+  hire staff, add clocks or restart services to force this policy into place. Report
+  missing/refused targets and remaining prerequisites instead of claiming coverage.
 <!-- flume:handback-policy:end -->
 
 ## Writing on tickets: for a person, not a log
@@ -135,8 +194,9 @@ it is about and whether he has to do anything.
   restate evidence you already posted, write in capitals, or add caveats about
   what you are not claiming. One line saying what you did not do is enough when
   it matters.
-- **Close what is resolved.** When the problem is gone, close the ticket with
-  one sentence saying so. A resolved ticket left open becomes a false blocker.
+- **Close what is resolved.** Within your lifecycle authority and after any required
+  delivery verification, close the resolved ticket with one sentence saying so.
+  A resolved ticket left open becomes a false blocker; status alone never proves delivery.
 - **Machine-read records are the exception.** A structured record a script
   parses (for example a JSON readiness record) keeps the exact shape the script
   needs; if a person needs to know about it, add a one-line plain comment.

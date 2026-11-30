@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
+import YAML from "yaml";
+import { canonicalPolicy, policySection, START, END } from "../scripts/lib/handback-policy.mjs";
+
+const root = resolve(import.meta.dirname, "..");
+const work = mkdtempSync(join(tmpdir(), "flume-reviewed-delivery-"));
+const cache = join(root, "node_modules/.cache", `reviewed-delivery-${process.pid}`);
+const policy = canonicalPolicy(root);
+const heading = "### Reviewed delivery: finish through the accountable owner";
+const flat = text => text.replace(/\s+/gu, " ");
+const scenarios = [
+  ["accountable integration, not new authority", /promptly route the immutable candidate and evidence to its accountable integration owner under standing authority/, /unresolved ownership is a blocker/, /ticket acceptance is not merge approval/, /grants no new implementation, review, merge, publication or lifecycle authority/],
+  ["scope-valid independent evidence", /required checks and independent adversarial review/, /scope is unchanged and valid for the candidate\/target/, /change invalidates affected evidence only/, /focused checks and independent review needed for that changed scope/, /Do not recycle an approval across changed content/],
+  ["unpublished executable prerequisite", /source\/schema revision, command, validation\/result\/exit semantics and real execution receipt/, /33GOD-151 \(Krebs\) and PX-41 \(Pilot\) owners before binding/, /including legacy paths/, /unpublished, unavailable or unbound interface leaves executable binding and enforcement incomplete/, /do not fabricate a checker, command, schema or receipt/, /text is not installed enforcement/],
+  ["fresh qualified configured target", /qualified remote repository and full target ref/, /`origin`, `origin\/HEAD`, a tracking ref or local `main` does not select authority/, /operation-bound successful remote read\/fetch evidence with source, observation time and target OID/, /integration proof bound to that OID/, /Missing, failed, stale, ambiguous or conflicting evidence stays unknown/],
+  ["squash and cherry-pick content/provenance", /not ancestry alone/, /owner-supported proof/, /squash or cherry-pick may land without candidate ancestry/, /retain the original immutable candidate and its evidence-bound mapping/, /Neither absent ancestry alone nor an identical tree or patch alone settles delivery/, /Rewrites retain explicit candidate lineage/],
+  ["candidate-preserving bounded recovery", /Failed checks, conflicts, target drift and rejected pushes preserve the candidate and evidence/, /concrete failure, owner and next bounded action/, /revalidate the remote target before destructive cleanup/, /Krebs' existing deduplicated recovery\/ownership path/, /not another implementer, repeated sign-off, a duplicate job or a private retry clock/],
+  ["unknown protections never permit cleanup", /Missing worker\/hold evidence is unknown, never idle/, /Done\/Cancelled status does not authorize deleting unique, dirty, untracked or unpublished work/, /including FLUME-112, stays local/],
+  ["rollout is separate evidence", /not proof of runtime enforcement or employee installation/, /PJAN-242's authoritative target inventory/, /native per-target preview\/apply/, /read back the instructions actually loaded/, /unchanged second preview\/no-op and preserve unrelated bytes/, /Never override an authored persona, hand-edit a deployed SOUL, widen permissions, hire staff, add clocks or restart services/, /missing\/refused targets and remaining prerequisites/],
+  ["existing restrictive handback survives", /Explicit local-only, no-publication and no-commit instructions remain binding/, /no-publication means no push, upload, PR or deployment/, /NEVER authorizes stashing, resetting, checking out, committing or discarding another agent's changes/, /never widen authority or start a new clock/],
+];
+let checks = 0;
+const check = (name, fn) => { fn(); checks++; console.log(`PASS ${name}`); };
+const assertScenarios = section => {
+  for (const [scenario, ...clauses] of scenarios) for (const clause of clauses) assert.match(flat(section), clause, scenario);
+};
+const assertContract = text => {
+  const section = policySection(text);
+  assert.equal(section, policy);
+  assert.equal(section.split(heading).length - 1, 1);
+  assertScenarios(section);
+};
+try {
+  mkdirSync(cache, { recursive: true });
+  const entry = join(work, "entry.ts"), bundle = join(cache, "consumer.mjs");
+  writeFileSync(entry, `export { composeSoul, RetiredRoleError } from ${JSON.stringify(join(root, "packages/flume-hr/src/parity/rules.ts"))};\nexport { specialistPolicyRequest, specialistSchedulingRequest } from ${JSON.stringify(join(root, "packages/flume-hr/src/workforce/scheduling.ts"))};\n`);
+  buildSync({ entryPoints: [entry], bundle: true, platform: "node", format: "esm", packages: "external", outfile: bundle, logLevel: "silent", nodePaths: [join(root, "node_modules")] });
+  const { composeSoul, RetiredRoleError, specialistPolicyRequest, specialistSchedulingRequest } = await import(pathToFileURL(bundle).href);
+  const declarations = readdirSync(join(root, "roles")).filter(name => name.endsWith(".md") && !name.startsWith("_") && name !== "README.md").map(name => ({ role: name.slice(0, -3), front: YAML.parse(readFileSync(join(root, "roles", name), "utf8").split(/^---$/mu)[1]) }));
+  const active = declarations.filter(({ front }) => front.retired == null).map(({ role }) => role);
+  const retired = declarations.filter(({ front }) => front.retired != null).map(({ role }) => role);
+  const identity = (role, named = false) => ({ agentId: `fixture-${role}`, role, repo: "fixture", displayName: "Fixture", profileName: `fixture-${role}`, purpose: "Keep this purpose", botHandle: "", soulTone: "direct", ...(named ? { named: { name: "alice", writeBank: "agent-alice", recallBanks: ["agent-alice"] } } : {}) });
+  const outputs = new Map();
+  check("every active role and future fallback inherits the exact shared contract, named and unnamed", () => {
+    assert.ok(active.includes("pm") && active.includes("dev") && active.includes("review") && active.includes("director"));
+    for (const role of [...active, "future-role"]) for (const named of [false, true]) {
+      const id = identity(role, named), text = composeSoul(root, id).text;
+      assertContract(text);
+      assert.equal(composeSoul(root, id, text).text, text);
+      assert.equal(text.split(START).length - 1, 1);
+      assert.equal(text.split(END).length - 1, 1);
+      assert.doesNotMatch(text, /\{\{|\}\}/);
+      assert.match(text, /Keep this purpose/);
+      outputs.set(`${role}-${named}`, text);
+    }
+    assert.ok(retired.length);
+    for (const role of retired) for (const named of [false, true]) assert.throws(() => composeSoul(root, identity(role, named)), RetiredRoleError);
+    console.log(`coverage: ${active.sort().join(",")} + fallback; ${outputs.size} composed outputs; ${retired.length * 2} retired refusals`);
+  });
+  check("historical generated roles recompose to current guidance without changing identity or tone", () => {
+    const historicalRoot = join(work, "historical");
+    cpSync(join(root, "roles"), join(historicalRoot, "roles"), { recursive: true });
+    const base = readFileSync(join(historicalRoot, "roles/_base.md"), "utf8");
+    writeFileSync(join(historicalRoot, "roles/_base.md"), base.replace(`${policy}\n`, `${policy.slice(0, policy.indexOf(heading)).trimEnd()}\n${END}\n`));
+    for (const role of [...active, "future-role"]) for (const named of [false, true]) {
+      const id = identity(role, named), historical = composeSoul(historicalRoot, id).text;
+      assert.equal(historical.includes(heading), false);
+      const upgraded = composeSoul(root, id, historical).text;
+      assert.equal(upgraded, outputs.get(`${role}-${named}`));
+      assertContract(upgraded);
+    }
+  });
+  check("portable full requests inherit policy without mutating persona; narrow scheduling refresh stays narrow", () => {
+    const definition = { schema_version: 1, id: "alice", display_name: "Alice", role: "specialist", charter: { purpose: "Keep purpose", directives: ["Keep directive"], tone: "candid" }, memory: { write_bank: "agent-alice" } };
+    const before = structuredClone(definition), request = specialistPolicyRequest(definition, root);
+    assertContract(request.charter.purpose);
+    assert.deepEqual(definition, before);
+    assert.equal(request.charter.tone, before.charter.tone);
+    assert.deepEqual(request.charter.directives, before.charter.directives);
+    assert.equal(specialistSchedulingRequest(definition, root).charter.purpose.includes(START), false);
+    for (const marker of [START, END]) for (const field of ["purpose", "directives", "tone"]) {
+      const charter = { ...definition.charter, [field]: field === "directives" ? [marker] : marker };
+      assert.throws(() => specialistPolicyRequest({ ...definition, charter }, root), /must not author/);
+    }
+  });
+  check("PM no-code/no-merge and contributor/reviewer/director authority remain intact", () => {
+    const pm = outputs.get("pm-false"), dev = outputs.get("dev-false"), review = outputs.get("review-false"), director = outputs.get("director-false");
+    assert.match(pm, /Never mutate code/);
+    assert.match(pm, /You do not write application code\. You do not approve merges\./);
+    assert.match(pm, /ticket review verdict, not merge approval/);
+    assert.match(pm, /Only after delivery is verified, close/);
+    assert.match(pm, /Integration-only failures preserve the reviewed candidate/);
+    assert.match(flat(pm), /published build alone does not bypass that gate/);
+    assert.match(flat(pm), /close only after shared reviewed-delivery verification/);
+    assert.match(flat(pm), /Silence is approval, not a delivery receipt or merge approval/);
+    assert.match(pm, /Only `plane` activates/);
+    assert.match(pm, /never add or remove `agent:working`/);
+    assert.doesNotMatch(pm, /origin\/main|git merge-base --is-ancestor|rebase onto `origin|push to `main`/);
+    assert.match(dev, /You do not merge/);
+    assert.match(review, /You hold the merge gate for non-trivial changes/);
+    assert.match(review, /you do not fix what you are reviewing/);
+    assert.match(director, /Never edit submodule \(child-repo\) code/);
+    assert.equal(declarations.find(({ role }) => role === "director").front.behavior.may_merge, false);
+    assert.equal(declarations.find(({ role }) => role === "review").front.behavior.may_merge, true);
+    assert.match(readFileSync(join(root, "roles/_base.md"), "utf8"), /This does not change who may implement, review, approve or integrate/);
+  });
+  check("contract guard rejects removed requirements and duplicate policy rather than blessing stale output", () => {
+    for (const phrase of ["including legacy", "operation-bound", "squash or cherry-pick", "FLUME-112", "PJAN-242"]) {
+      assert.ok(policy.includes(phrase));
+      assert.throws(() => assertScenarios(policy.replace(phrase, "REMOVED")), assert.AssertionError);
+    }
+    assert.throws(() => assertContract(`${policy}\n${policy}`), /exactly one/);
+  });
+  console.log(`reviewed-delivery-policy: ${checks} groups passed; ${scenarios.length} instruction scenarios; source policy only, no executable gate or live rollout tested`);
+} finally {
+  rmSync(work, { recursive: true, force: true });
+  rmSync(cache, { recursive: true, force: true });
+}

@@ -142,6 +142,39 @@ use the existing owner-approved projection path for deployed desks, preview firs
 never hand-edit a deployed SOUL. PM template writer/retention changes remain with
 their own owners, and no new clock is required.
 
+## Reviewed delivery guidance (FLUME-128 source slice)
+
+The existing bounded handback section also owns reviewed-delivery guidance. This
+keeps one policy source for every active repo role, the fallback, and portable
+specialist full hire/onboard requests; the scheduling-only refresh remains narrow.
+`roles/pm.md` refers to that policy instead of prescribing `origin/main` ancestry
+or releasing an integration-only failure back for repeated implementation. Role
+permissions do not change: PM ticket acceptance is not merge approval, developer
+and reviewer boundaries remain, and directors route work to its existing owner.
+
+The guidance requires the accountable owner to finish passing independently
+reviewed work promptly under standing authority, reuse scope-valid evidence,
+preserve candidates on failure, and use only the existing bounded deduplicated
+recovery lane. Delivery needs an authorized qualified remote/full ref and fresh
+operation-bound remote proof; squash/cherry-pick proof retains the immutable
+candidate's content/provenance mapping rather than requiring ancestry alone.
+
+**Not implemented by this slice:** an executable delivery gate, a second state
+store, legacy completion-writer enforcement, or live employee rollout. Obtain the
+actual published source/schema revision, command, validation/result/exit semantics
+and real receipt from the 33GOD-151/PX-41 owners before binding it; an unavailable
+contract leaves that dependency visible, not guessed. PJAN-242's authoritative
+inventory gates rollout. Use each target's native preview/apply, loaded instruction
+readback and second no-op, preserving unrelated bytes and authored personas. Do
+not hand-edit SOULs, create clocks, restart services, change staffing/permissions,
+or lift local-only holds (including FLUME-112).
+
+After typecheck/build, `node tests/reviewed-delivery-policy-regressions.mjs`
+checks the composed contract and preserved authority, while
+`node tests/handback-policy-regressions.mjs` exercises the private native adapter
+and public hire/repeated-onboard path. These are generated instruction and
+projection tests, **not** completion-proof algorithms or installed enforcement.
+
 ## Deployment declaration
 
 Besides the charter, the frontmatter can declare how an employee in this role is
