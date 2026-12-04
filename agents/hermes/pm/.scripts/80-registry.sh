@@ -50,7 +50,7 @@ python3 - "$REGISTRY_FILE" "$AGENT_ID" "$REPO" "$ROLE" "$DISPLAY_NAME" \
   "$HERMES_BIN" "$HERMES_AGENT_REPO" "$HERMES_RUNTIME_GIT_URL" \
   "$HERMES_RUNTIME_GIT_REF" "$HERMES_RUNTIME_GIT_SHA" "$FLEET_ENV" \
   "hermes-${AGENT_ID}-gateway.service" "hermes-${AGENT_ID}-heartbeat.timer" \
-  "$ROLE_IDENTITY_JSON" <<'PYEOF'
+  "$ROLE_IDENTITY_JSON" "$(yaml_get purpose)" <<'PYEOF'
 import datetime
 import copy
 import errno
@@ -70,7 +70,7 @@ except ImportError:
  slack_username, role_yaml, plane_ws, plane_id,
  plane_ident, hermes_bin, hermes_repo, hermes_git_url,
  hermes_git_ref, hermes_git_sha, fleet_env, gw, heartbeat,
- identity_json) = sys.argv[1:31]
+ identity_json, purpose) = sys.argv[1:32]
 p = pathlib.Path(path)
 if p.is_symlink():
     raise SystemExit(f"refusing to update registry symlink: {p}")
@@ -160,7 +160,62 @@ def role_bloodbank(role_path, agent):
     return enabled, scope, target
 
 
+def desk_gateway_consumer(fleet, profile):
+    """The AutomaticAI gateway consumer the desk runs on, from the desk's config files.
+    
+    Resolution order: generated config.yaml, then config.delta.yaml, then fleet base.
+    Returns None if no gateway consumer is found.
+    """
+    import os
+    import yaml
+    
+    def ref_in(path, env_key="AUTOMATICAI_GATEWAY_KEY"):
+        """Read the gateway reference from a config file."""
+        try:
+            info = os.lstat(path)
+            if info.isSymbolicLink() or not info.isFile():
+                return None
+            doc = yaml.safe_load(open(path, "utf-8")) or {}
+            ref = doc.get("secrets", {}).get("onepassword", {}).get("env", {}).get(env_key)
+            return ref
+        except:
+            return None
+    
+    # Check generated config.yaml first
+    generated_config = os.path.join(fleet, "profiles", profile, "config.yaml")
+    if os.path.exists(generated_config):
+        ref = ref_in(generated_config)
+        if ref:
+            # Extract consumer from op://<vault>/<item>/<consumer> format
+            import re
+            match = re.match(r'^op://[^/]+/[^/]+/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$', ref)
+            if match:
+                return match.group(1)
+    
+    # Check config.delta.yaml
+    delta_config = os.path.join(fleet, "profiles", profile, "config.delta.yaml")
+    if os.path.exists(delta_config):
+        ref = ref_in(delta_config)
+        if ref:
+            match = re.match(r'^op://[^/]+/[^/]+/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$', ref)
+            if match:
+                return match.group(1)
+    
+    # Check fleet base config
+    fleet_config = os.path.join(fleet, "config.yaml")
+    if os.path.exists(fleet_config):
+        ref = ref_in(fleet_config)
+        if ref:
+            match = re.match(r'^op://[^/]+/[^/]+/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$', ref)
+            if match:
+                return match.group(1)
+    
+    # Default to hermes for fleet base consumer
+    return "hermes"
+
+
 bloodbank_enabled_value, bloodbank_scope, bloodbank_target = role_bloodbank(role_yaml, agent_id)
+gateway_consumer = desk_gateway_consumer(os.environ.get("FLEET_HOME", ""), agent_id)
 existing = agents.get(agent_id, {})
 if not isinstance(existing, dict):
     raise SystemExit(f"fleet registry entry for {agent_id} must be a mapping")
@@ -218,6 +273,8 @@ managed = {
     "heartbeat_timer": heartbeat,
   },
   "provisioned_at": provisioned_at,
+  "purpose": purpose if purpose else None,
+  "gateway_consumer": gateway_consumer,
 }
 # A channel the operator PARKED with `flume channel offline` stays parked: a
 # re-provision from role.yaml never flips it back to verified. Only
