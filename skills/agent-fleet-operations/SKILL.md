@@ -765,8 +765,8 @@ as a turn on the `bloodbank` platform. The toolsets that turn gets come from
   run. `agent.gateway_timeout: 1800` caps one turn at 30 minutes, so a delegation
   that needs longer is cut regardless of the tool deadline.
 - **Workers go through the AutomaticAI gateway, not a direct provider.** Policy: all
-  agent inference uses `api.automaticai.io` (skills `automaticai-provider-gateway`
-  and `automaticai-provider-gateway-lazy-migration-strategy`). Workers used to run on
+  agent inference uses `api.automaticai.io` (the `client-portal` hub, with its
+  consumer-migration sub-skill for moving a worker onto it). Workers used to run on
   `deepseek/deepseek-v4-flash` via paid OpenRouter (median 41 s per call, max 319 s:
   a reconcile-sized task took ~36 min and outlived its PM's turn). The fleet base now
   has a **named provider**, `providers.automaticai` (`api: https://api.automaticai.io/v1`,
