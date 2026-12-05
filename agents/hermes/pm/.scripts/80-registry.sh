@@ -162,60 +162,162 @@ def role_bloodbank(role_path, agent):
 
 def desk_gateway_consumer(fleet, profile):
     """The AutomaticAI gateway consumer the desk runs on, from the desk's config files.
-    
-    Resolution order: generated config.yaml, then config.delta.yaml, then fleet base.
-    Returns None if no gateway consumer is found.
+
+    Resolution mirrors packages/flume-hr/src/workforce/gateway-desk.ts:
+    - Host overlay (FLUME_HOST_OVERLAY) defines this host's vault and gateway-tokens item.
+      Absent overlay -> defaults (DeLoSecrets / yeurk5dpqkaarspvsn3cjtmkki).
+      Broken overlay (bad YAML, wrong version, unknown keys, explicit missing file) -> pattern
+      undefined (matches nothing) -> NO consumer. Never fall back to defaults on a broken overlay.
+    - Reference shape: op://<vault>/<item>/<consumer> where vault/item are this host's.
+    - Resolution order (deskRefs):
+        generated = readRef(<fleet>/profiles/<profile>/config.yaml)
+        delta     = refIn(<fleet>/profiles/<profile>/config.delta.yaml)
+        base      = refIn(<fleet>/config.yaml)
+        predicted = delta if delta else base
+        If generated does NOT exist -> running = predicted
+        If generated exists -> running = generated.ref; if generated.ref ABSENT -> running={} -> NO consumer (no fallback)
+    - Consumer = match running.ref against host pattern. No match -> NO consumer (omit).
+      NO hardcoded "hermes" fallback.
+    Returns (consumer_or_None, unreadable_bool).
     """
     import os
     import yaml
+    import re
     
-    def ref_in(path, env_key="AUTOMATICAI_GATEWAY_KEY"):
-        """Read the gateway reference from a config file."""
+    # ---- Host overlay: resolve this host's vault + gateway-tokens item ----
+    def load_host_overlay_parts():
+        # FLUME_HOST_OVERLAY=none forces "no overlay" (defaults apply)
+        explicit = os.environ.get("FLUME_HOST_OVERLAY", "").strip()
+        if explicit and explicit.lower() == "none":
+            return ("DeLoSecrets", "yeurk5dpqkaarspvsn3cjtmkki")
+        
+        # Resolve path: explicit env, else XDG, else ~/.config/flume/host-overlay.yaml
+        if explicit:
+            overlay_path = explicit
+        else:
+            xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+            base = xdg if xdg else os.path.join(os.path.expanduser("~"), ".config")
+            overlay_path = os.path.join(base, "flume", "host-overlay.yaml")
+        
+        # If explicitly named but missing -> invalid (pattern undefined)
+        if explicit and not os.path.exists(overlay_path):
+            return None
+        
+        # Absent (no explicit, file doesn't exist) -> defaults
+        if not os.path.exists(overlay_path):
+            return ("DeLoSecrets", "yeurk5dpqkaarspvsn3cjtmkki")
+        
+        # File exists: parse and validate
+        try:
+            with open(overlay_path, "r", encoding="utf-8") as f:
+                text = f.read()
+            doc = yaml.safe_load(text)
+        except:
+            return None  # broken -> pattern undefined
+        
+        if not isinstance(doc, dict):
+            return None
+        if doc.get("version") != 1:
+            return None
+        
+        # Unknown top-level keys -> invalid
+        allowed_top = {"version", "host", "host_config", "vault", "gateway", "lanes"}
+        if any(k not in allowed_top for k in doc.keys()):
+            return None
+        
+        vault = doc.get("vault")
+        if not isinstance(vault, dict):
+            vault = {}
+        # Unknown vault keys -> invalid
+        if any(k not in {"name", "gateway_tokens_item"} for k in vault.keys()):
+            return None
+        
+        vault_name = vault.get("name", "DeLoSecrets")
+        gateway_tokens_item = vault.get("gateway_tokens_item", "yeurk5dpqkaarspvsn3cjtmkki")
+        
+        # Validate they're valid path segments (letters, digits, space, ., _, -)
+        name_re = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}[A-Za-z0-9]$')
+        if not (isinstance(vault_name, str) and name_re.match(vault_name)):
+            return None
+        if not (isinstance(gateway_tokens_item, str) and name_re.match(gateway_tokens_item)):
+            return None
+        
+        return (vault_name, gateway_tokens_item)
+    
+    host_parts = load_host_overlay_parts()
+    if host_parts is None:
+        # Broken overlay -> pattern undefined -> nothing matches -> no consumer
+        return (None, False)
+    vault_name, gateway_tokens_item = host_parts
+    
+    # Build the host-specific reference pattern
+    def regex_escape(text):
+        return re.sub(r'[.*+?^${}()|[\]\\]', r'\\\g<0>', text)
+    
+    pattern = re.compile(
+        r'^op://' + regex_escape(vault_name) + r'/' + regex_escape(gateway_tokens_item) + r'/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$'
+    )
+    
+    def read_ref(path, env_key="AUTOMATICAI_GATEWAY_KEY"):
+        """Read the gateway reference from a config file.
+        Returns (exists_bool, ref_or_None, unreadable_bool).
+        Symlink / non-file / unreadable / bad YAML -> (True, None, True) -- unreadable, not "no key".
+        Missing file -> (False, None, False).
+        """
         try:
             info = os.lstat(path)
-            if info.isSymbolicLink() or not info.isFile():
-                return None
-            doc = yaml.safe_load(open(path, "utf-8")) or {}
+            if not os.path.isfile(path) or os.path.islink(path):
+                return (True, None, True)  # unreadable
+            with open(path, "r", encoding="utf-8") as f:
+                doc = yaml.safe_load(f) or {}
             ref = doc.get("secrets", {}).get("onepassword", {}).get("env", {}).get(env_key)
-            return ref
+            if isinstance(ref, str):
+                return (True, ref, False)
+            return (True, None, False)  # exists, no key
+        except FileNotFoundError:
+            return (False, None, False)
         except:
-            return None
+            return (True, None, True)  # unreadable
     
-    # Check generated config.yaml first
-    generated_config = os.path.join(fleet, "profiles", profile, "config.yaml")
-    if os.path.exists(generated_config):
-        ref = ref_in(generated_config)
-        if ref:
-            # Extract consumer from op://<vault>/<item>/<consumer> format
-            import re
-            match = re.match(r'^op://[^/]+/[^/]+/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$', ref)
-            if match:
-                return match.group(1)
+    # Resolution order (deskRefs)
+    profile_dir = os.path.join(fleet, "profiles", profile)
+    generated_path = os.path.join(profile_dir, "config.yaml")
+    delta_path = os.path.join(profile_dir, "config.delta.yaml")
+    base_path = os.path.join(fleet, "config.yaml")
     
-    # Check config.delta.yaml
-    delta_config = os.path.join(fleet, "profiles", profile, "config.delta.yaml")
-    if os.path.exists(delta_config):
-        ref = ref_in(delta_config)
-        if ref:
-            match = re.match(r'^op://[^/]+/[^/]+/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$', ref)
-            if match:
-                return match.group(1)
+    # Read generated
+    gen_exists, gen_ref, gen_unreadable = read_ref(generated_path)
+    # Read delta
+    _, delta_ref, _ = read_ref(delta_path)
+    # Read base
+    _, base_ref, _ = read_ref(base_path)
     
-    # Check fleet base config
-    fleet_config = os.path.join(fleet, "config.yaml")
-    if os.path.exists(fleet_config):
-        ref = ref_in(fleet_config)
-        if ref:
-            match = re.match(r'^op://[^/]+/[^/]+/([A-Za-z0-9][A-Za-z0-9_-]{0,39})$', ref)
-            if match:
-                return match.group(1)
+    predicted_ref = delta_ref if delta_ref is not None else base_ref
     
-    # Default to hermes for fleet base consumer
-    return "hermes"
+    if not gen_exists:
+        # No generated config -> running is predicted
+        running_ref = predicted_ref
+        unreadable = False
+    else:
+        # Generated exists -> running is generated.ref (even if None/absent)
+        running_ref = gen_ref
+        unreadable = gen_unreadable
+        # If generated.ref is absent, running = {} -> NO consumer (no fallback to predicted)
+    
+    if running_ref is None:
+        return (None, unreadable)
+    
+    match = pattern.match(running_ref)
+    if match:
+        return (match.group(1), unreadable)
+    return (None, unreadable)
 
 
 bloodbank_enabled_value, bloodbank_scope, bloodbank_target = role_bloodbank(role_yaml, agent_id)
-gateway_consumer = desk_gateway_consumer(os.environ.get("FLEET_HOME", ""), agent_id)
+
+# Fleet home is HERMES_FLEET_HOME (not FLEET_HOME), defaulting to ~/.hermes
+hermes_fleet_home = os.environ.get("HERMES_FLEET_HOME") or os.path.join(os.path.expanduser("~"), ".hermes")
+consumer, _unreadable = desk_gateway_consumer(hermes_fleet_home, profile)
 existing = agents.get(agent_id, {})
 if not isinstance(existing, dict):
     raise SystemExit(f"fleet registry entry for {agent_id} must be a mapping")
@@ -273,9 +375,13 @@ managed = {
     "heartbeat_timer": heartbeat,
   },
   "provisioned_at": provisioned_at,
-  "purpose": purpose if purpose else None,
-  "gateway_consumer": gateway_consumer,
 }
+# purpose: only present when non-empty string; omit entirely when empty/None
+if purpose and purpose.strip():
+    managed["purpose"] = purpose.strip()
+# gateway_consumer: only present when a FLUME-39 consumer was resolved; omit otherwise
+if consumer:
+    managed["gateway_consumer"] = consumer
 # A channel the operator PARKED with `flume channel offline` stays parked: a
 # re-provision from role.yaml never flips it back to verified. Only
 # `flume channel online` lifts the park.
