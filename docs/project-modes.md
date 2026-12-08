@@ -67,6 +67,11 @@ flume launch disable [repo]            # pauses the Candybar pass; manifest and 
 
 `flume remediate hermes.launch-mode [repo]` does the right side of either
 transition automatically: enable for launch/polish, disable for develop/live.
+A polish enable first checks the deployed driver's `--check` against that repo's
+polish declaration; a new `polish-pass.prompt.md` beside an old launch-only driver
+is insufficient. It refuses before any wiring changes if the driver cannot prove
+active polish. The separate effective-role inventory and safe remediation steps
+are in [polish-driver-compatibility.md](polish-driver-compatibility.md).
 The audit rule `hermes.launch-mode` fails a repo whose pass and declaration
 disagree (a paused pass in polish, an enabled pass in develop).
 

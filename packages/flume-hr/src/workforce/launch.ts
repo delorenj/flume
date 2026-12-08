@@ -335,6 +335,27 @@ function readManifest(path: string): { exists: boolean; facts?: ManifestFacts; e
   } catch (error) { return { exists: true, error: (error as Error).message }; }
 }
 
+export interface DriverCompatibility { supported: boolean; reason: string }
+
+/** Query the deployed driver, not a neighbouring prompt or the template pin. `--check` parses
+ * the declaration without fetching a board or writing runtime state. Old drivers report polish
+ * as steady/inactive. A failed or ambiguous probe is incompatible, never an opt-in. */
+export function polishDriverCompatibility(driverPath: string, repoRoot: string): DriverCompatibility {
+  if (!existsSync(driverPath)) return { supported: false, reason: "launch-pass.py is missing" };
+  const run = spawnSync("python3", [driverPath, "--check", "--repo", repoRoot], {
+    cwd: repoRoot, encoding: "utf8", timeout: 10_000, shell: false, maxBuffer: 1024 * 1024,
+    env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1", LAUNCH_REPO: repoRoot },
+  });
+  if (run.error || run.status !== 0) return { supported: false, reason: "driver --check failed or timed out" };
+  if (typeof run.stdout !== "string" || run.stdout.length > 16_384) return { supported: false, reason: "driver --check output unbounded" };
+  try {
+    const check = mapping(JSON.parse(run.stdout));
+    if (!check || typeof check !== "object" || Array.isArray(check)) return { supported: false, reason: "driver --check did not report active polish" };
+    if (check.mode === "polish" && check.active === true && !check.error && check.path === join(repoRoot, LAUNCH_DECLARATION)) return { supported: true, reason: "driver --check reports active polish" };
+  } catch { /* A successful process with malformed output does not establish compatibility. */ }
+  return { supported: false, reason: "driver --check did not report active polish" };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Hermes job store (read-only here; writes go through the Hermes Python helper)
 // ---------------------------------------------------------------------------------------------
@@ -506,6 +527,8 @@ export interface LaunchStatus {
   declaration: { path: string; mode: LaunchDeclaration["mode"]; epic: string | null; declared: string | null; polish: PolishDeclaration | null; error: string | null };
   desk: { id: string; role: string; profile: string; roleDir: string } | null;
   driver: boolean;
+  /** Checked only in polish mode against the deployed driver's --check result. */
+  driverCompatibility: DriverCompatibility | null;
   wrappers: { monitor: boolean; brief: boolean };
   job: { id: string; enabled: boolean; scheduler: string; schedule: string; lastRun: string | null; lastStatus: string | null } | null;
   manifest: { path: string; exists: boolean; inSync: boolean };
@@ -519,7 +542,7 @@ export interface LaunchStatus {
 
 /** What the audit and `status` both conclude: launch passes must follow the declaration, and retired roles must go. */
 export function launchProblems(input: {
-  declaration: LaunchDeclaration; desk: PmDeskResult; deskExtras: Desk[]; driver: boolean; wrappers: { monitor: boolean; brief: boolean };
+  declaration: LaunchDeclaration; desk: PmDeskResult; deskExtras: Desk[]; driver: boolean; driverCompatibility?: DriverCompatibility | null; wrappers: { monitor: boolean; brief: boolean };
   jobs: Job[]; manifestExists: boolean; candybar: CandybarState; names?: LaunchNames; crank?: CrankState;
 }): { problems: string[]; fixable: boolean } {
   const problems: string[] = [];
@@ -541,6 +564,14 @@ export function launchProblems(input: {
     if (!input.desk.desk) { fixable = false; problems.push(`mode: ${mode} but ${input.desk.error}`); }
     else {
       if (!input.driver) { fixable = false; problems.push(`${input.desk.desk.id}: .scripts/launch-pass.py missing; run: flume remediate hermes.pm-scaffold --scripts-only`); }
+      else if (mode === "polish" && !input.driverCompatibility?.supported) {
+        fixable = false;
+        problems.push(`${input.desk.desk.id}: deployed launch-pass.py cannot run polish (${input.driverCompatibility?.reason ?? "not checked"}); run: flume remediate hermes.pm-scaffold --scripts-only, review the changes, then enable again`);
+      }
+      if (mode === "polish" && input.names && !existsSync(join(input.desk.desk.roleDir, ".scripts", "polish-pass.prompt.md"))) {
+        fixable = false;
+        problems.push(`${input.desk.desk.id}: polish-pass.prompt.md missing; refresh the desk scaffold before enabling polish`);
+      }
       if (!input.wrappers.monitor || !input.wrappers.brief) problems.push(`${input.desk.desk.id}: launch wrapper scripts missing or not real executables; run: flume launch enable`);
       const external = input.jobs.filter((job) => job.scheduler === "external" && job.enabled !== false);
       if (input.jobs.length === 0) problems.push(`${input.desk.desk.id}: no Hermes launch job (script ${LAUNCH_BRIEF}); run: flume launch enable`);
@@ -577,8 +608,9 @@ export function launchStatus(repoArg: string | undefined, env: LaunchEnv = {}): 
   const manifest = names ? readManifest(names.manifestPath) : { exists: false };
   const extras = desksOfRepo(repoRoot, env).filter((d) => (RETIRED_LAUNCH_ROLES as readonly string[]).includes(d.role));
   const driver = names ? existsSync(names.driverPath) : false;
+  const driverCompatibility = declaration.mode === "polish" && names && driver ? polishDriverCompatibility(names.driverPath, repoRoot) : null;
   const crank: CrankState = isActiveMode(declaration.mode) ? crankState(repoRoot) : { applicable: false, observable: true };
-  const { problems } = launchProblems({ declaration, desk: found, deskExtras: extras, driver, wrappers, jobs, manifestExists: manifest.exists, candybar, crank, ...(names ? { names } : {}) });
+  const { problems } = launchProblems({ declaration, desk: found, deskExtras: extras, driver, driverCompatibility, wrappers, jobs, manifestExists: manifest.exists, candybar, crank, ...(names ? { names } : {}) });
   const job = jobs[0];
   const jobFacts = job ? {
     id: String(job.id), enabled: job.enabled !== false, scheduler: String(job.scheduler ?? "internal"),
@@ -591,7 +623,7 @@ export function launchStatus(repoArg: string | undefined, env: LaunchEnv = {}): 
     ok: problems.length === 0, repo: repoRoot, mode: declaration.mode,
     declaration: { path: declaration.path, mode: declaration.mode, epic: declaration.epic ?? null, declared: declaration.declared ?? null, polish: declaration.polish ?? null, error: declaration.error ?? null },
     desk: desk ? { id: desk.id, role: desk.role, profile: desk.profile, roleDir: desk.roleDir } : null,
-    driver, wrappers, job: jobFacts,
+    driver, driverCompatibility, wrappers, job: jobFacts,
     manifest: { path: names?.manifestPath ?? "", exists: manifest.exists, inSync },
     candybar: { ...candybar, lastRun: candybar.state === "unregistered" || !candybar.observable ? null : lastCandybarRun(repoRoot, candybarName) },
     crank,
@@ -606,6 +638,7 @@ export function formatLaunchStatus(s: LaunchStatus): string {
     `launch status: ${s.repo} (mode: ${s.mode})`,
     `  declaration  ${s.declaration.mode}${s.declaration.epic ? `  epic ${s.declaration.epic}` : ""}${s.declaration.declared ? `  declared ${s.declaration.declared}` : ""}`,
     `  pm desk      ${s.desk ? `${s.desk.id} (profile ${s.desk.profile})` : "none"}${s.desk && !s.driver ? "  [driver .scripts/launch-pass.py missing]" : ""}`,
+    ...(s.driverCompatibility ? [`  driver       polish ${s.driverCompatibility.supported ? "supported" : `unsupported (${s.driverCompatibility.reason})`}`] : []),
     `  wrappers     monitor ${s.wrappers.monitor ? "ok" : "missing"}, brief ${s.wrappers.brief ? "ok" : "missing"}`,
     `  hermes job   ${s.job ? `${s.job.id} ${s.job.enabled ? "enabled" : "disabled"} scheduler=${s.job.scheduler} "${s.job.schedule}" last ${s.job.lastStatus ?? "never"}${s.job.lastRun ? ` at ${s.job.lastRun}` : ""}` : "none"}`,
     `  manifest     ${s.manifest.exists ? `${s.manifest.path} (${s.manifest.inSync ? "matches job" : "differs from job"})` : "missing"}`,
@@ -658,9 +691,11 @@ export function enableLaunch(repoArg: string | undefined, options: LaunchOptions
   const desk = found.desk;
   const names = launchNames(repoRoot, desk, options);
   if (!existsSync(names.driverPath)) return bad(`${names.driverPath} is missing; the desk predates the launch driver. Run: flume remediate hermes.pm-scaffold ${repoRoot} --scripts-only`);
-  // A desk scaffolded before polish mode reads `mode: polish` as develop and stays quiet forever: refuse instead.
-  if (mode === "polish" && !existsSync(join(desk.roleDir, ".scripts", "polish-pass.prompt.md"))) {
-    return bad(`${desk.roleDir}/.scripts predates polish mode (no polish-pass.prompt.md), so its driver would read polish as develop. Run: flume remediate hermes.pm-scaffold ${repoRoot} --scripts-only, commit the refreshed .scripts/, then enable again`);
+  // Probe the deployed driver's own declaration reader before any wrapper, job, manifest or clock mutation.
+  if (mode === "polish") {
+    const compatibility = polishDriverCompatibility(names.driverPath, repoRoot);
+    if (!compatibility.supported) return bad(`${names.driverPath} predates polish mode or cannot prove support (${compatibility.reason}); run: flume remediate hermes.pm-scaffold ${repoRoot} --scripts-only, review and commit the refreshed .scripts/, then enable again`);
+    if (!existsSync(join(desk.roleDir, ".scripts", "polish-pass.prompt.md"))) return bad(`${desk.roleDir}/.scripts/polish-pass.prompt.md is missing; refresh the desk scaffold before enabling polish`);
   }
   if (!existsSync(join(envPaths(options).fleetHome, "profiles", desk.profile))) return bad(`Hermes profile ${desk.profile} does not exist under ${envPaths(options).fleetHome}/profiles`);
 
@@ -835,6 +870,8 @@ function readLaunchMode(repoRoot: string, homeDir: string): LaunchModeReading {
   if (!declaration.exists && desks.length === 0 && !hasCandybars) return { skip: true, problems: [], warnings: [], fixable: false, checked: "" };
   const found = pmDeskOf(repoRoot, env);
   const names = found.desk ? launchNames(repoRoot, found.desk, env) : undefined;
+  const driver = names ? existsSync(names.driverPath) : false;
+  const driverCompatibility = declaration.mode === "polish" && names && driver ? polishDriverCompatibility(names.driverPath, repoRoot) : null;
   const candybarName = names?.candybar ?? `${basename(repoRoot)}-pm-launch-pass`;
   const candybar: CandybarState = isActiveMode(declaration.mode) || hasCandybars ? candybarState(repoRoot, candybarName) : { observable: true, state: "unregistered" };
   const jobs = found.desk ? launchJobsOf(found.desk.profile, env) : [];
@@ -842,7 +879,7 @@ function readLaunchMode(repoRoot: string, homeDir: string): LaunchModeReading {
   const extras = desks.filter((d) => (RETIRED_LAUNCH_ROLES as readonly string[]).includes(d.role));
   const crank: CrankState = isActiveMode(declaration.mode) ? crankState(repoRoot) : { applicable: false, observable: true };
   const { problems: all, fixable } = launchProblems({
-    declaration, desk: found, deskExtras: extras, driver: names ? existsSync(names.driverPath) : false, wrappers, jobs,
+    declaration, desk: found, deskExtras: extras, driver, driverCompatibility, wrappers, jobs,
     manifestExists: names ? existsSync(names.manifestPath) : false, candybar, crank, ...(names ? { names } : {}),
   });
   const warnings = all.filter((p) => p.startsWith("Candybar not observable") || p.startsWith("Crank not observable"));
