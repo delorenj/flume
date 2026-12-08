@@ -922,6 +922,26 @@ the repo, board and project memory stay with the post. The first one is
   compose byte-identically, so naming one agent drifts no other soul.
 - **Never rename the post** to name an agent: routing, the profile dir, the
   registry row and flume's correlation all hang off `agent_id`.
+- **Portable specialists (Penny, Marge, Joe...) get their recall from the
+  projection, not from SOUL prose.** The Hindsight plugin reads ONLY
+  `<profile>/hindsight/config.json`. `flume onboard --employee <id>` (and the
+  self-heal inside `flume launch`) writes there: `recall_sync: true` (turn 1 of a
+  new session and every oneshot recall; the default async prefetch gives them
+  nothing), `recall_additional_banks` (declared `memory.recall_banks` plus each
+  workspace bank, recall-only, exact case, never the personal bank),
+  `recall_max_tokens` (4096 shared across the banks; the plugin spends it per
+  bank per recall) and `bank_mission` (`memory.bank_mission`, else derived from the
+  charter). `agent.yaml` `workspaces: [{path, bank?, note?}]` declares working
+  roots: the SOUL's "Where your work lives" lists them (and the desk) as absolute
+  paths because an interactive session starts in `$HOME`; `~/` expands on the
+  rendering host. Bank ids are case-sensitive (`33GOD`, `HeyMa`, `DeLoDocs`);
+  hire, onboard, audit and launch compare every recall and workspace bank to the
+  live bank list and print `flume: WARNING <id>: recall bank "x" does not exist`
+  (with a did-you-mean) instead of rendering a dead bank silently. Tests inject
+  the list with `FLUME_HINDSIGHT_BANK_LIST_FILE` or switch the check off with
+  `FLUME_HINDSIGHT_BANK_CHECK=off`. Repo posts (`role.yaml`) still render through
+  `hermes-profile-config.py` and do not get this yet. Choosing a project bank per
+  session via Jev is FLUME-137.
 
 ## Voice / TTS defaults
 
