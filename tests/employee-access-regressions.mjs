@@ -15,10 +15,11 @@ import { spawn, spawnSync } from "node:child_process";
 import YAML from "yaml";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import { addSetSkills, createSet } from "@delorenj/skillex";
+import { installObserverFixture } from "./specialist-observer-fixture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const cli = join(root, "packages/flume-hr/dist/index.js");
-const work = mkdtempSync("/tmp/flume48-");
+const work = mkdtempSync(join(process.env.TMPDIR, "flume48-"));
 let count = 0;
 const pass = (name) => { count++; console.log(`PASS ${name}`); };
 
@@ -162,7 +163,8 @@ writeFileSync(join(catalog, "all-skills/alpha/SKILL.md"), "---\nname: alpha\ndes
 const skillex = { registryRoot: catalog, home, stateHome: baseEnv.XDG_STATE_HOME };
 assert.ok((await createSet("first", skillex)).ok);
 assert.ok((await addSetSkills("first", ["alpha"], skillex)).ok);
-writeFileSync(join(fleet, "config.yaml"), YAML.stringify({ model: { provider: "automaticai", default: "automaticai/personal/sol" }, memory: { provider: "hindsight" } }));
+installObserverFixture(dir, fleet);
+writeFileSync(join(fleet, "config.yaml"), YAML.stringify({ model: { provider: "automaticai", default: "automaticai/personal/sol" }, plugins: { enabled: ["bloodbank-platform"] }, memory: { provider: "hindsight" } }));
 
 const binding = (name, ref) => ({ cloudflare_access: { principal: CLIENT[name], instance: issuer, credential_ref: ref ?? `op://DeLoSecrets/${name}-access/credential` } });
 const setBinding = (path, bindings) => {

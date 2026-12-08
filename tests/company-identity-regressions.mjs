@@ -13,6 +13,7 @@ import { spawn, spawnSync } from "node:child_process";
 import YAML from "yaml";
 import { addSetSkills, createSet } from "@delorenj/skillex";
 import { writeFakeMemberGateway, writeFakeOp } from "./lifecycle-fixtures.mjs";
+import { installObserverFixture } from "./specialist-observer-fixture.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const cli = join(root, "packages/flume-hr/dist/index.js");
@@ -70,7 +71,8 @@ async function specialistFixture(label) {
   const options = { registryRoot: catalog, home: f.home, stateHome: f.env.XDG_STATE_HOME };
   assert.ok((await createSet("first", options)).ok);
   assert.ok((await addSetSkills("first", ["alpha"], options)).ok);
-  writeFileSync(join(f.fleet, "config.yaml"), YAML.stringify({ model: { provider: "automaticai", default: "automaticai/personal/sol" }, memory: { provider: "hindsight" } }));
+  installObserverFixture(f.dir, f.fleet);
+  writeFileSync(join(f.fleet, "config.yaml"), YAML.stringify({ model: { provider: "automaticai", default: "automaticai/personal/sol" }, plugins: { enabled: ["bloodbank-platform"] }, memory: { provider: "hindsight" } }));
   f.env.PJ_SKILLS_REGISTRY_ROOT = catalog;
   const source = join(f.dir, "agent.yaml");
   writeFileSync(source, "# specialist source\n" + YAML.stringify({ schema_version: 1, id: "specialist", display_name: "The Specialist", role: "infra", charter: { purpose: "Keep infra boring" }, skills: { set: "first" }, memory: { write_bank: "agent-specialist", recall_banks: ["infra"] } }));

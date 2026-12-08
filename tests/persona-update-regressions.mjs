@@ -9,6 +9,7 @@ import {join,resolve} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import YAML from 'yaml';
 import {createSet,addSetSkills} from '@delorenj/skillex';
+import {installObserverFixture} from './specialist-observer-fixture.mjs';
 
 const root=resolve(import.meta.dirname,'..'),cli=join(root,'packages/flume-hr/dist/index.js');
 const work=mkdtempSync(join(process.env.TMPDIR,'flume69-'));
@@ -34,7 +35,8 @@ async function fixture(label){
   assert.ok((await createSet('first',options)).ok);assert.ok((await addSetSkills('first',['alpha'],options)).ok);
   assert.ok((await createSet('global',options)).ok);assert.ok((await addSetSkills('global',['global'],options)).ok);
   writeFileSync(join(home,'.agents/skills.json'),JSON.stringify({set:'global'}));
-  writeFileSync(join(fleet,'config.yaml'),YAML.stringify({model:{provider:'automaticai',default:'automaticai/personal/sol'},skills:{external_dirs:['/foreign']},memory:{provider:'hindsight'},operator:{base:'preserve'}}));
+  installObserverFixture(dir,fleet);
+  writeFileSync(join(fleet,'config.yaml'),YAML.stringify({model:{provider:'automaticai',default:'automaticai/personal/sol'},plugins:{enabled:['bloodbank-platform']},skills:{external_dirs:['/foreign']},memory:{provider:'hindsight'},operator:{base:'preserve'}}));
   const registry=join(fleet,'agents-registry.yaml');
   writeFileSync(registry,'# org comment\nschema_version: 1\nagents: {}\n');
   const definition=join(dir,'agent.yaml'),desk=join(home,'.agents/workforce/bennett'),profile=join(fleet,'profiles/bennett');

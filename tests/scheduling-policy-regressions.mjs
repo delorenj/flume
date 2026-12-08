@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { buildSync } from "esbuild";
 import YAML from "yaml";
 import { createSet, addSetSkills } from "@delorenj/skillex";
+import { installObserverFixture } from "./specialist-observer-fixture.mjs";
 import { auditSchedulingPolicy, canonicalPolicy, policySection, START, END } from "../scripts/audit-scheduling-policy.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -112,7 +113,8 @@ try {
     const options = { home, registryRoot: catalog, stateHome: join(home, ".local/state") };
     assert.ok((await createSet("fixture-set", options)).ok);
     assert.ok((await addSetSkills("fixture-set", ["policy-fixture"], options)).ok);
-    writeFileSync(join(fleet, "config.yaml"), YAML.stringify({ model: { default: "automaticai/personal/sol" } }));
+    installObserverFixture(work, fleet);
+    writeFileSync(join(fleet, "config.yaml"), YAML.stringify({ model: { default: "automaticai/personal/sol" }, plugins: { enabled: ["bloodbank-platform"] } }));
     writeFileSync(join(fleet, "agents-registry.yaml"), "agents: {}\n");
     const definition = { schema_version: 1, id: "public-specialist", display_name: "Public Specialist", role: "token-ops-engineer", charter: { purpose: "Preserve public charter", directives: ["Preserve persona"] }, skills: { set: "fixture-set" }, memory: { write_bank: "agent-public-specialist" } };
     const source = join(work, "public-agent.yaml"); writeFileSync(source, YAML.stringify(definition));

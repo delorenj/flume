@@ -117,6 +117,16 @@ function projection(p: Prepared, check: boolean) {
   announceBankWarnings(p.definition.id, [...banks.warnings, ...(result.workspace_warnings ?? [])]);
   return { ...result, bank_check: banks };
 }
+function observer(p: Prepared, check: boolean): { changed: string[] } {
+  const root = resolveFlumeRoot();
+  const run = spawnSync("python3", [join(root, "scripts/specialist-observer.py"), ...(check ? ["--check"] : []),
+    "--source", join(p.hermesRoot, "plugins/bloodbank-platform"), "--profile", p.profile,
+    "--base-config", join(p.hermesRoot, "config.yaml"),
+    "--lock-source", join(root, "templates/hermes-agent/template/.scripts/lib/profile-config-lock.py")],
+  { encoding: "utf8", timeout: 35_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+  if (run.error || run.status !== 0) throw new Error(run.error?.message || run.stderr.trim() || "Specialist observer projection failed");
+  return JSON.parse(run.stdout) as { changed: string[] };
+}
 function row(p: Prepared) {
   return { employment: EMPLOYMENT, definition_path: join(p.desk, "agent.yaml"), desk_path: p.desk,
     identity: p.definition.id, profile_name: p.definition.id, display_name: p.definition.display_name,
@@ -209,8 +219,9 @@ async function runSpecialist(definitionPath: string, onboard = false, options: S
     // untouched instead of coercing or half-writing.
     bloodbankContinuity(p);
     const preview = projection(p, true);
+    const observerPreview = observer(p, true);
     await profileOwnership(p);
-    if (options.dryRun) return { ok: true, dryRun: true, id: p.definition.id, desk: p.desk, profile: p.profile, projection: preview, placement: p.definition.department ? { department: p.definition.department, reports_to: resolvedSuperior(p.definition as { department: string; reports_to?: string }, p.placement), title: p.definition.title } : null, selection: await previewRoleSelection(p.definition.id, p.plan, p.selection) };
+    if (options.dryRun) return { ok: true, dryRun: true, id: p.definition.id, desk: p.desk, profile: p.profile, projection: preview, observer: observerPreview, placement: p.definition.department ? { department: p.definition.department, reports_to: resolvedSuperior(p.definition as { department: string; reports_to?: string }, p.placement), title: p.definition.title } : null, selection: await previewRoleSelection(p.definition.id, p.plan, p.selection) };
     let started = false;
     try {
       mkdirSync(p.desk, { recursive: true });
@@ -223,12 +234,13 @@ async function runSpecialist(definitionPath: string, onboard = false, options: S
       const deskPreview = await provisionDesk(p.definition, { home: p.home, resolvedSkills: p.plan.skills, dryRun: true, quiet: true });
       const changedDefinition = !existsSync(join(p.desk, "agent.yaml")) || readFileSync(join(p.desk, "agent.yaml"), "utf8") !== p.bytes;
       const contractChanged = deskContractDiffers(p);
-      if (!existsSync(markerPath) || changedDefinition || contractChanged || preview.changed.length || deskPreview.created + deskPreview.updated + deskPreview.removed) {
+      if (!existsSync(markerPath) || changedDefinition || contractChanged || preview.changed.length || observerPreview.changed.length || deskPreview.created + deskPreview.updated + deskPreview.removed) {
         write(markerPath, JSON.stringify({ ...marker, skills: { ...oldMarker.skills, ...desiredSkills } }, null, 2) + "\n");
       }
       const definitionChanged = write(join(p.desk, "agent.yaml"), p.bytes);
       const desk = await provisionDesk(p.definition, { home: p.home, resolvedSkills: p.plan.skills, quiet: true });
       const profile = projection(p, false);
+      const observerResult = observer(p, false);
       // A pending hire may have failed at the gateway step. Onboard must
       // confirm the same credential before publishing the employee as complete.
       const credential = provisionMemberCredential(p.definition.id, { home: p.hermesRoot });
@@ -272,7 +284,7 @@ async function runSpecialist(definitionPath: string, onboard = false, options: S
       const completionChanged = write(markerPath, JSON.stringify({ ...marker, status: "complete" }, null, 2) + "\n");
       return { ok: true, id: p.definition.id, desk: p.desk, profile: p.profile, write_bank: p.identity.writeBank, recall_banks: p.identity.recallBanks,
         skills: p.plan.skills.map(s => s.name), credential: credential ? { token: credential.token, delta: credential.delta, render: credential.render, consumer: credential.consumer } : undefined,
-        changed: placementChanged || definitionChanged || contractChanged || completionChanged || recordChanged || profile.changed.length > 0 || desk.created + desk.updated + desk.removed > 0 || selection.manifestChanged || selection.applied.length > 0, projection: profile, selection };
+        changed: placementChanged || definitionChanged || contractChanged || completionChanged || recordChanged || profile.changed.length > 0 || observerResult.changed.length > 0 || desk.created + desk.updated + desk.removed > 0 || selection.manifestChanged || selection.applied.length > 0, projection: profile, observer: observerResult, selection };
     } catch (error) {
       throw new Error(`${started ? "Partial specialist projection; inspect owned state and retry onboard" : "Specialist refused before projection"}: ${(error as Error).message}`);
     }
@@ -291,6 +303,14 @@ export async function auditSpecialist(employee: string) {
   const problems = [...config.changed.map(file => file === "config.yaml" && drift.length
     ? `Profile projection differs: config.yaml (base-owned drift from a moved fleet base or a Hermes migration: ${drift.slice(0, 6).join(", ")}${drift.length > 6 ? ` +${drift.length - 6} more` : ""}; onboard re-renders it and keeps a backup)`
     : `Profile projection differs: ${file}`), ...await auditRoleSelection(employee, p.profile, p.definition.skills, p.selection)];
+  let observerReadiness: { installed: boolean; profile_linked: boolean; hook_loading: "unverified"; live_reply: "unverified" } = { installed: false, profile_linked: false, hook_loading: "unverified", live_reply: "unverified" };
+  try {
+    const observed = observer(p, true);
+    observerReadiness = { installed: true, profile_linked: observed.changed.length === 0, hook_loading: "unverified", live_reply: "unverified" };
+    if (observed.changed.length) problems.push("Bloodbank final-answer observer missing from specialist profile (gateway restart and live request/reply verification still required)");
+  } catch (error) {
+    problems.push(`Bloodbank final-answer observer unready: ${(error as Error).message}`);
+  }
   if (p.definition.department || p.definition.reports_to || p.definition.title) {
     try { problems.push(...placementDrift(employee, p.definition, p.placement)); }
     catch (error) { problems.push(`Placement unreadable: ${(error as Error).message}`); }
@@ -324,7 +344,7 @@ export async function auditSpecialist(employee: string) {
     if (currentBloodbank.gateway_scope !== "fleet") problems.push("Record differs: bloodbank.gateway_scope (fleet is the only ingress)");
     if (currentBloodbank.target_agent_id !== employee) problems.push("Record differs: bloodbank.target_agent_id (must be this employee)");
   }
-  return { ok: problems.length === 0, id: employee, standing: problems.length ? "on notice" : "in good standing", problems, desk: p.desk, profile: p.profile, write_bank: p.identity.writeBank, recall_banks: p.identity.recallBanks, skills: p.plan.skills.map(s => s.name) };
+  return { ok: problems.length === 0, id: employee, standing: problems.length ? "on notice" : "in good standing", problems, observer_readiness: observerReadiness, desk: p.desk, profile: p.profile, write_bank: p.identity.writeBank, recall_banks: p.identity.recallBanks, skills: p.plan.skills.map(s => s.name) };
 }
 
 /** Narrow instruction projection; registry lock is held by the policy-refresh caller. */
