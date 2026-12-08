@@ -226,6 +226,7 @@ try{
     const memory=JSON.parse(readFileSync(join(wiring.profile,'hindsight/config.json'),'utf8'));
     assert.equal(memory.bank_id,'agent-specialist');
     assert.equal(memory.recall_sync,true,'turn 1 of a new session and every oneshot must recall');
+    assert.equal(memory.recall_max_tokens,819,'the plugin spends recall_max_tokens per bank: 4096 shared by the 5 banks, not multiplied by them');
     assert.deepEqual(memory.recall_additional_banks,['33GOD','infra','HeyMa','jobhunting'],'exact case, declared then workspace banks, deduplicated, never the personal bank');
     assert.equal(typeof memory.bank_mission,'string');assert.ok(memory.bank_mission.length>20);
     assert.match(memory.bank_mission,/The Specialist/u);assert.match(memory.bank_mission,/Original charter/u);
@@ -245,7 +246,7 @@ try{
     wiring.json(wiring.run(['onboard','--definition',wiring.definition,'--json']));
     const again=JSON.parse(readFileSync(join(wiring.profile,'hindsight/config.json'),'utf8'));
     assert.equal(again.bank_mission,'Remember the pipeline.');assert.deepEqual(again.recall_additional_banks,['33GOD','infra','HeyMa','DeLoDocs']);
-    assert.equal(again.recall_sync,true);
+    assert.equal(again.recall_sync,true);assert.equal(again.recall_max_tokens,819);
     pass('a declared bank_mission wins and onboard re-projects changed workspaces');
     for(const [label,mutate,needle] of [
       ['relative workspace path',c=>{c.workspaces=[{path:'relative/dir'}];},/workspaces\.0\.path/u],
