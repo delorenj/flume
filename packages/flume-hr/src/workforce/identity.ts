@@ -9,6 +9,8 @@ const IDENTITY_NAME = /^[a-z0-9][a-z0-9_-]{0,57}$/u;
 const IDENTITY_BANK = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
 const SPECIALIST_RECALL_BANK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const IDENTITY_KEYS = new Set(["name", "write_bank", "recall_banks"]);
+/** A specialist's memory block also carries the bank mission; it never affects identity or bank membership. */
+const SPECIALIST_EXTRA_KEYS = new Set(["bank_mission"]);
 const IDENTITY_RESERVED_BANKS = new Set(["custom", "hermes"]);
 const IDENTITY_MAX_RECALL_BANKS = 16;
 
@@ -28,7 +30,7 @@ export function readRoleIdentity(text: string, agentId: string, profileName: str
   if (block === undefined || block === null) return { state: "none" };
   if (typeof block !== "object" || Array.isArray(block)) return { state: "invalid", reason: "identity must be a mapping with a `name`" };
   const fields = block as Record<string, unknown>;
-  const unknown = Object.keys(fields).filter((key) => !IDENTITY_KEYS.has(key)).sort();
+  const unknown = Object.keys(fields).filter((key) => !IDENTITY_KEYS.has(key) && !(mode === "specialist" && SPECIALIST_EXTRA_KEYS.has(key))).sort();
   if (unknown.length) return { state: "invalid", reason: `identity carries unsupported key(s): ${unknown.join(", ")}` };
   const name = fields.name;
   if (typeof name !== "string" || !IDENTITY_NAME.test(name)) {

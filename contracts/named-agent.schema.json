@@ -29,7 +29,18 @@
       "type": "object", "additionalProperties": false, "required": ["write_bank"],
       "properties": {
         "write_bank": {"type": "string", "pattern": "^agent-[a-z0-9-_]+$"},
-        "recall_banks": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        "recall_banks": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "bank_mission": {"type": "string", "minLength": 1, "maxLength": 2000,
+          "description": "What the agent's personal bank is for. Rendered into hindsight/config.json; defaults to a sentence derived from the charter purpose."}
+      }
+    },
+    "workspace": {
+      "type": "object", "additionalProperties": false, "required": ["path"],
+      "description": "A working root the agent operates in. The projection renders it into the SOUL as an absolute path and, when a bank is named, adds that project bank to the agent's recall-only banks.",
+      "properties": {
+        "path": {"type": "string", "pattern": "^(/|~/).+$", "description": "Absolute, or ~/-relative (expanded on the host that renders it)."},
+        "bank": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Exact-case Hindsight project bank tied to this root."},
+        "note": {"type": "string", "minLength": 1, "maxLength": 200, "description": "One line: what lives here."}
       }
     }
   },
@@ -50,6 +61,7 @@
     "skills": {"$ref": "#/$defs/skills"},
     "voice": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
     "memory": {"$ref": "#/$defs/memory"},
+    "workspaces": {"type": "array", "maxItems": 12, "items": {"$ref": "#/$defs/workspace"}},
     "desk": {
       "type": "object", "additionalProperties": false, "required": ["path"],
       "properties": {"path": {"type": "string", "minLength": 1}}

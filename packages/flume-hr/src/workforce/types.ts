@@ -17,6 +17,15 @@ export interface AgentSkillsBinding {
 export interface AgentMemoryBinding {
   write_bank: string;
   recall_banks?: string[];
+  /** What the personal bank is for; rendered into hindsight/config.json (default derived from the charter). */
+  bank_mission?: string;
+}
+
+/** A working root: rendered into the SOUL as an absolute path; `bank` joins the agent's recall-only banks. */
+export interface AgentWorkspace {
+  path: string;
+  bank?: string;
+  note?: string;
 }
 
 export interface AgentDeskManifest {
@@ -34,6 +43,8 @@ export interface NamedAgentContract {
   /** Optional TTS voice slug; pins this desk instead of inheriting the fleet base voice (~/.hermes/config.yaml tts.vox.voice). */
   voice?: string;
   memory: AgentMemoryBinding;
+  /** Working roots the agent operates in (SOUL map + project recall banks). The desk is implicit. */
+  workspaces?: AgentWorkspace[];
   /** Optional placement in an existing org department. */
   department?: string;
   reports_to?: string;

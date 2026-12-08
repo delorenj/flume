@@ -26,7 +26,7 @@ async function fixture(label,homeCatalog=false){
   const gateway=join(bin,'gateway-tokens.py');
   writeFileSync(gateway,'#!/usr/bin/env python3\nimport sys\nfrom pathlib import Path\nassert sys.argv[1]=="mint" and sys.argv[3:6]==["--preset","owner-no-anthropic","--group"]\nname=sys.argv[2]\nassert name.startswith("hermes-")\nprint(f"{name}: existing token; op://DeLoSecrets/yeurk5dpqkaarspvsn3cjtmkki/{name}")\n');
   writeFileSync(join(bin,'hermes'),'#!/usr/bin/env node\nconst fs=require("fs"),path=require("path");const p=process.env.HERMES_HOME;fs.writeFileSync(process.env.LAUNCH_RECEIPT,JSON.stringify({cwd:process.cwd(),args:process.argv.slice(2),profile:p,soul:fs.readFileSync(path.join(p,"SOUL.md"),"utf8"),skills:fs.readdirSync(path.join(p,"skills")).filter(n=>!n.startsWith(".")).sort(),ownToken:process.env.AUTOMATICAI_GATEWAY_KEY==="fixture-member-value-long-enough-for-readback",bank:JSON.parse(fs.readFileSync(path.join(p,"hindsight/config.json"),"utf8")).bank_id,access:{id:process.env.CF_ACCESS_CLIENT_ID||null,secret:process.env.CF_ACCESS_CLIENT_SECRET||null,assertion:Boolean(process.env.FLUME_RUN_ASSERTION),url:process.env.FLUME_ACCESS_URL||null,opKeys:Object.keys(process.env).filter(k=>k.startsWith("OP_"))},foreignKey:process.env.OPENAI_API_KEY||null}));process.exit(Number(process.env.FIXTURE_EXIT||0));\n',{mode:0o755});
-  const env={...process.env,HOME:home,HERMES_FLEET_HOME:fleet,HERMES_AGENTS_REGISTRY:registry,HERMES_FLEET_REGISTRY_FILE:registry,HERMES_TEMPLATE_CONFIG:join(dir,'no-config'),HERMES_FLEET_ENV:join(dir,'no-env'),HERMES_FLEET_BIN:join(bin,'hermes'),PJ_SKILLS_REGISTRY_ROOT:homeCatalog?undefined:catalog,XDG_STATE_HOME:join(home,'.local/state'),PATH:`${bin}:${process.env.PATH}`,PYTHONDONTWRITEBYTECODE:'1',LAUNCH_RECEIPT:join(dir,'launch.json'),FLUME_ACCESS_CONFIG:join(dir,'access.yaml'),FIXTURE_SIGNING_PEM:signing.privateKey.export({type:'pkcs8',format:'pem'}),OP_SERVICE_ACCOUNT_TOKEN:'vault-token-fixture',FLUME_GATEWAY_TOKENS_BIN:gateway};
+  const env={...process.env,HOME:home,HERMES_FLEET_HOME:fleet,HERMES_AGENTS_REGISTRY:registry,HERMES_FLEET_REGISTRY_FILE:registry,HERMES_TEMPLATE_CONFIG:join(dir,'no-config'),HERMES_FLEET_ENV:join(dir,'no-env'),HERMES_FLEET_BIN:join(bin,'hermes'),PJ_SKILLS_REGISTRY_ROOT:homeCatalog?undefined:catalog,XDG_STATE_HOME:join(home,'.local/state'),PATH:`${bin}:${process.env.PATH}`,PYTHONDONTWRITEBYTECODE:'1',LAUNCH_RECEIPT:join(dir,'launch.json'),FLUME_ACCESS_CONFIG:join(dir,'access.yaml'),FIXTURE_SIGNING_PEM:signing.privateKey.export({type:'pkcs8',format:'pem'}),OP_SERVICE_ACCOUNT_TOKEN:'vault-token-fixture',FLUME_GATEWAY_TOKENS_BIN:gateway,FLUME_HINDSIGHT_BANK_CHECK:'off'};
   const run=(args,extra={},cwd=join(dir,'unrelated'))=>spawnSync(process.execPath,[cli,...args],{env:{...env,...extra,...(['hire','onboard'].includes(args[0])&&!args.includes('--dry-run')?{OP_MEMBER_READ:'yes'}:{})},cwd,encoding:'utf8',timeout:90000});const json=r=>{assert.equal(r.status,0,r.stdout+r.stderr);return JSON.parse(r.stdout);};
   const inspect=()=>spawnSync(process.execPath,[skillexCli,'profile','show','specialist','--hermes-root',fleet,'--registry-root',catalog,'--json'],{env,cwd:join(dir,'unrelated'),encoding:'utf8',timeout:40000});
   return {dir,home,fleet,catalog,bin,registry,definition,desk,profile,contract,env,run,json,inspect,save:()=>writeFileSync(definition,YAML.stringify(contract))};
@@ -212,5 +212,73 @@ try{
   assert.equal(idempotent.changed,false,'a converged row re-onboards without changes');
   assert.deepEqual(freshRow().bloodbank,{enabled:true,gateway_scope:'fleet',target_agent_id:'specialist'});
   pass('fleet-default Bloodbank: fresh rows route, explicit false survives, absent/malformed backfill on onboard, strict typing refuses without mutation');
+
+  // Cross-session memory wiring: the Hindsight plugin reads ONLY hindsight/config.json, so every named agent's
+  // recall scope, first-turn recall and bank mission must be projected there, and its working roots spelled absolutely.
+  {
+    const wiring=await fixture('memory-wiring');
+    wiring.contract.memory.recall_banks=['33GOD','infra','HeyMa'];
+    wiring.contract.workspaces=[{path:'~/work/jobs',bank:'jobhunting',note:'the pipeline lives here'},{path:'/srv/abs-root',bank:'33GOD'},{path:'~/work/plain'}];
+    wiring.save();
+    const hired=wiring.json(wiring.run(['hire','--definition',wiring.definition,'--json']));
+    assert.deepEqual(hired.recall_banks,['agent-specialist','33GOD','infra','HeyMa'],'the registry row keeps only the declared recall banks');
+    assert.deepEqual(hired.projection.recall_additional_banks,['33GOD','infra','HeyMa','jobhunting']);
+    const memory=JSON.parse(readFileSync(join(wiring.profile,'hindsight/config.json'),'utf8'));
+    assert.equal(memory.bank_id,'agent-specialist');
+    assert.equal(memory.recall_sync,true,'turn 1 of a new session and every oneshot must recall');
+    assert.deepEqual(memory.recall_additional_banks,['33GOD','infra','HeyMa','jobhunting'],'exact case, declared then workspace banks, deduplicated, never the personal bank');
+    assert.equal(typeof memory.bank_mission,'string');assert.ok(memory.bank_mission.length>20);
+    assert.match(memory.bank_mission,/The Specialist/u);assert.match(memory.bank_mission,/Original charter/u);
+    assert.doesNotMatch(memory.bank_mission,/generated|scheduling policy|handback/iu,'only the authored purpose feeds the derived mission');
+    const soul=readFileSync(join(wiring.profile,'SOUL.md'),'utf8');
+    assert.match(soul,/Where your work lives/u);
+    assert.ok(soul.includes(`- ${wiring.desk}: your desk`),'the desk is spelled absolutely');
+    assert.ok(soul.includes(`- ${wiring.home}/work/jobs (project bank: jobhunting): the pipeline lives here\n`),'~/ expands on the rendering host');
+    assert.ok(soul.includes('- /srv/abs-root (project bank: 33GOD)\n'));
+    assert.ok(soul.includes(`- ${wiring.home}/work/plain\n`));
+    assert.doesNotMatch(soul,/- ~\//u);
+    assert.match(soul,/Recall scope \(only these banks\): agent-specialist, 33GOD, infra, HeyMa, jobhunting\./u);
+    assert.ok(wiring.json(wiring.run(['audit','--employee','specialist','--json'])).ok,'a projected desk with workspaces audits in good standing');
+    pass('projection writes recall_sync, exact-case recall_additional_banks, a non-empty bank_mission and an absolute where-your-work-lives map');
+    // A declared mission wins; changing workspaces re-renders through onboard.
+    wiring.contract.memory.bank_mission='Remember the pipeline.';wiring.contract.workspaces=[{path:'~/work/other',bank:'DeLoDocs'}];wiring.save();
+    wiring.json(wiring.run(['onboard','--definition',wiring.definition,'--json']));
+    const again=JSON.parse(readFileSync(join(wiring.profile,'hindsight/config.json'),'utf8'));
+    assert.equal(again.bank_mission,'Remember the pipeline.');assert.deepEqual(again.recall_additional_banks,['33GOD','infra','HeyMa','DeLoDocs']);
+    assert.equal(again.recall_sync,true);
+    pass('a declared bank_mission wins and onboard re-projects changed workspaces');
+    for(const [label,mutate,needle] of [
+      ['relative workspace path',c=>{c.workspaces=[{path:'relative/dir'}];},/workspaces\.0\.path/u],
+      ['unsafe workspace bank',c=>{c.workspaces=[{path:'~/ok',bank:'../escape'}];},/workspaces\.0\.bank/u],
+      ['unknown workspace key',c=>{c.workspaces=[{path:'~/ok',extra:1}];},/Additional property not allowed: extra/u],
+      ['empty mission',c=>{c.memory.bank_mission='';},/Schema validation failed: must NOT have fewer than 1 characters/u]]){
+      const bad=await fixture(`workspace-${label.replace(/\W+/gu,'-')}`);mutate(bad.contract);bad.save();
+      const refused=bad.run(['hire','--definition',bad.definition,'--dry-run','--json']);
+      assert.notEqual(refused.status,0,label);assert.match(refused.stdout+refused.stderr,needle,label);
+      assert.equal(existsSync(bad.profile),false);
+    }
+    pass('malformed workspaces and an empty bank_mission are refused before any mutation');
+  }
+  // Recall banks are checked against the live bank list, case-preservingly; a dead bank is loud, never silent.
+  {
+    const live=await fixture('bank-warnings');
+    const list=join(live.dir,'banks.txt');writeFileSync(list,'33GOD\nHeyMa\ninfra\n');
+    live.contract.memory.recall_banks=['33god','infra','n8n'];live.contract.workspaces=[{path:'~/w',bank:'heyma'}];live.save();
+    const env={FLUME_HINDSIGHT_BANK_CHECK:'on',FLUME_HINDSIGHT_BANK_LIST_FILE:list};
+    const preview=live.run(['hire','--definition',live.definition,'--dry-run','--json'],env);
+    assert.equal(preview.status,0,'a dead recall bank warns, it does not refuse');
+    assert.match(preview.stderr,/WARNING specialist: recall bank "33god" does not exist in Hindsight \(bank ids are case-sensitive\); did you mean "33GOD"\?/u);
+    assert.match(preview.stderr,/recall bank "n8n" does not exist in Hindsight; recall from it returns nothing/u);
+    assert.match(preview.stderr,/recall bank "heyma" does not exist in Hindsight \(bank ids are case-sensitive\); did you mean "HeyMa"\?/u);
+    assert.doesNotMatch(preview.stderr,/recall bank "infra"|agent-specialist/u,'a real bank and the personal bank are never flagged');
+    const check=JSON.parse(preview.stdout).projection.bank_check;
+    assert.equal(check.checked,true);assert.equal(check.warnings.length,3);
+    const clean=await fixture('bank-clean');writeFileSync(join(clean.dir,'banks.txt'),'33GOD\ninfra\n');clean.contract.memory.recall_banks=['33GOD','infra'];clean.save();
+    const quiet=clean.run(['hire','--definition',clean.definition,'--dry-run','--json'],{FLUME_HINDSIGHT_BANK_CHECK:'on',FLUME_HINDSIGHT_BANK_LIST_FILE:join(clean.dir,'banks.txt')});
+    assert.equal(quiet.status,0);assert.doesNotMatch(quiet.stderr,/WARNING/u);assert.deepEqual(JSON.parse(quiet.stdout).projection.bank_check,{checked:true,warnings:[]});
+    const offline=clean.run(['hire','--definition',clean.definition,'--dry-run','--json'],{FLUME_HINDSIGHT_BANK_CHECK:'on',FLUME_HINDSIGHT_BANK_LIST_FILE:join(clean.dir,'missing.txt')});
+    assert.equal(offline.status,0);assert.equal(JSON.parse(offline.stdout).projection.bank_check.checked,false,'an unreadable bank list verifies nothing and implies no warning');
+    pass('recall and workspace banks are validated case-preservingly against the live bank list: warn loudly, never refuse, never flag the personal bank');
+  }
   console.log(`\n${count} specialist check groups passed`);
 }finally{rmSync(work,{recursive:true,force:true});}
