@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {mkdirSync,mkdtempSync,readFileSync,writeFileSync,readdirSync,lstatSync,readlinkSync,symlinkSync,rmSync,existsSync} from 'node:fs';
 import {join,resolve,dirname} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
-import {generateKeyPairSync} from 'node:crypto';
+import {generateKeyPairSync,createHash} from 'node:crypto';
 import YAML from 'yaml';
 import {createSet,addSetSkills,withLock} from '@delorenj/skillex';
 import { tmpdir } from 'node:os';
+import {installObserverFixture} from './specialist-observer-fixture.mjs';
 const root=resolve(import.meta.dirname,'..'),cli=join(root,'packages/flume-hr/dist/index.js'),skillexCli=join(root,'node_modules/@delorenj/skillex/dist/cli.js'),work=mkdtempSync(join(tmpdir(),'flume29-'));
 const signing=generateKeyPairSync('ed25519');
 let count=0;const pass=name=>{count++;console.log(`PASS ${name}`);};
@@ -17,7 +18,7 @@ async function fixture(label,homeCatalog=false){
   for(const name of ['alpha','beta','global']){mkdirSync(join(catalog,'all-skills',name),{recursive:true});writeFileSync(join(catalog,'all-skills',name,'SKILL.md'),`---\nname: ${name}\ndescription: fixture ${name}\n---\n`);}
   for(const [name,skills] of [['first',['alpha']],['second',['beta']],['global',['global']]]){const options={registryRoot:catalog,home,stateHome:join(home,'.local/state')};assert.ok((await createSet(name,options)).ok);assert.ok((await addSetSkills(name,skills,options)).ok);}
   writeFileSync(join(home,'.agents/skills.json'),JSON.stringify({set:'global'}));
-  const observerPlugin=join(dir,'bloodbank-platform'),observerSource=join(fleet,'plugins/bloodbank-platform');mkdirSync(join(observerPlugin,'bloodbank_hermes_gateway'),{recursive:true});writeFileSync(join(observerPlugin,'plugin.yaml'),'name: bloodbank-platform\nkind: platform\n');writeFileSync(join(observerPlugin,'__init__.py'),'from bloodbank_hermes_gateway import register\n');writeFileSync(join(observerPlugin,'bloodbank_hermes_gateway/__init__.py'),'from .adapter import register\n');writeFileSync(join(observerPlugin,'bloodbank_hermes_gateway/adapter.py'),'from .plugin import register_hooks\ndef register(ctx):\n    register_hooks(ctx)\n');writeFileSync(join(observerPlugin,'bloodbank_hermes_gateway/plugin.py'),'def register_hooks(ctx):\n    ctx.register_hook("pre_llm_call", pre_llm_call)\n    ctx.register_hook("post_llm_call", post_llm_call)\n    ctx.register_hook("on_session_end", on_session_end)\n');mkdirSync(dirname(observerSource),{recursive:true});symlinkSync(observerPlugin,observerSource);
+  installObserverFixture(dir,fleet);
   writeFileSync(join(fleet,'config.yaml'),YAML.stringify({model:{provider:'automaticai',default:'automaticai/personal/sol'},plugins:{enabled:['bloodbank-platform']},skills:{external_dirs:['/foreign']},memory:{provider:'hindsight'},operator:{base:'preserve'},dashboard:{enabled:true,basic_auth:{enabled:true,secret:'fixture-dashboard-value'},theme:'preserve'}}));
   const registry=join(fleet,'agents-registry.yaml');writeFileSync(registry,'# org comment\nschema_version: 1\nagents:\n  existing: # employee comment\n    display_name: Preserved # leaf comment\n');
   const definition=join(dir,'agent.yaml'),desk=join(home,'.agents/workforce/specialist'),profile=join(fleet,'profiles/specialist');
@@ -116,6 +117,32 @@ try{
   symlinkSync(join(observerCases.dir,'bloodbank-platform'),observerSource);observerCases.json(observerCases.run(['onboard','--employee','specialist']));
   rmSync(observerLink);const interruptedObserver=observerCases.run(['onboard','--employee','specialist'],{FLUME_TEST_SPECIALIST_OBSERVER_INTERRUPT:'after-link'});assert.notEqual(interruptedObserver.status,0);assert.match(interruptedObserver.stdout+interruptedObserver.stderr,/Partial specialist projection/);assert.equal(JSON.parse(readFileSync(join(observerCases.desk,'.flume-specialist.json'),'utf8')).status,'pending');assert.equal(readlinkSync(observerLink),join(observerCases.dir,'bloodbank-platform'));
   const interruptedBefore=tree(observerCases.home);observerCases.json(observerCases.run(['onboard','--employee','specialist','--dry-run']));assert.deepEqual(tree(observerCases.home),interruptedBefore);observerCases.json(observerCases.run(['onboard','--employee','specialist']));assert.equal(JSON.parse(readFileSync(join(observerCases.desk,'.flume-specialist.json'),'utf8')).status,'complete');assert.equal(observerCases.json(observerCases.run(['onboard','--employee','specialist'])).changed,false);
+  const readonlyLock=await fixture('observer-lock-preview');mkdirSync(join(readonlyLock.fleet,'profiles'));
+  const absentLock=join(readonlyLock.fleet,'profiles/.specialist.config.lock');assert.equal(existsSync(absentLock),false);
+  readonlyLock.json(readonlyLock.run(['hire','--definition',readonlyLock.definition,'--dry-run','--json']));assert.equal(existsSync(absentLock),false);
+  readonlyLock.json(readonlyLock.run(['hire','--definition',readonlyLock.definition]));rmSync(absentLock);
+  const noLockBefore=tree(readonlyLock.home),noLock=readonlyLock.run(['onboard','--employee','specialist','--dry-run','--json']);
+  assert.notEqual(noLock.status,0);assert.match(noLock.stdout+noLock.stderr,/canonical profile config lock absent/);assert.equal(existsSync(absentLock),false);assert.deepEqual(tree(readonlyLock.home),noLockBefore);
+  pass('preview creates no canonical lock and refuses an existing profile without its lock');
+  for(const which of ['base','delta']){
+    const x=await fixture(`observer-proposed-${which}`);x.json(x.run(['hire','--definition',x.definition]));
+    const path=which==='base'?join(x.fleet,'config.yaml'):join(x.profile,'config.delta.yaml');
+    const prior=readFileSync(path,'utf8'),data=YAML.parse(prior);data.plugins={...data.plugins,disabled:['bloodbank-platform']};writeFileSync(path,YAML.stringify(data));
+    const before=tree(x.home),marker=readFileSync(join(x.desk,'.flume-specialist.json'),'utf8');
+    for(const args of [['onboard','--employee','specialist','--dry-run','--json'],['onboard','--employee','specialist','--json']]){
+      const r=x.run(args);assert.notEqual(r.status,0);assert.match(r.stdout+r.stderr,/observer not enabled/);assert.deepEqual(tree(x.home),before);assert.equal(readFileSync(join(x.desk,'.flume-specialist.json'),'utf8'),marker);
+    }
+    const audit=x.run(['audit','--employee','specialist','--json']);assert.notEqual(audit.status,0);assert.match(audit.stdout,/observer not enabled/);
+    writeFileSync(path,prior);
+    // Reproduce the already-published stale disabled config from the rejected candidate.
+    const cfg=join(x.profile,'config.yaml'),stale=YAML.parse(readFileSync(cfg,'utf8'));stale.plugins.disabled=['bloodbank-platform'];writeFileSync(cfg,YAML.stringify(stale));
+    const receipt=join(x.profile,'specialist-projection.json'),record=JSON.parse(readFileSync(receipt,'utf8'));record.files['config.yaml']=createHash('sha256').update(readFileSync(cfg)).digest('hex');writeFileSync(receipt,JSON.stringify(record,null,2)+'\n');
+    const pending=JSON.parse(marker);pending.status='pending';writeFileSync(join(x.desk,'.flume-specialist.json'),JSON.stringify(pending,null,2)+'\n');
+    const recovery=tree(x.home);x.json(x.run(['onboard','--employee','specialist','--dry-run','--json']));assert.deepEqual(tree(x.home),recovery);
+    x.json(x.run(['onboard','--employee','specialist','--json']));assert.equal(JSON.parse(readFileSync(join(x.desk,'.flume-specialist.json'),'utf8')).status,'complete');
+    assert.ok(x.json(x.run(['audit','--employee','specialist','--json'])).ok);assert.equal(x.json(x.run(['onboard','--employee','specialist','--json'])).changed,false);
+  }
+  pass('base-only and delta-only disabled proposed renders refuse without writes; stale disabled pending publication recovers');
   const disabledCase=await fixture('observer-disabled');const disabledBase=join(disabledCase.fleet,'config.yaml'),disabledConfig=YAML.parse(readFileSync(disabledBase,'utf8'));disabledConfig.plugins.enabled=['other'];writeFileSync(disabledBase,YAML.stringify(disabledConfig));const disabledBefore=tree(disabledCase.home);
   const disabled=disabledCase.run(['hire','--definition',disabledCase.definition,'--dry-run']);assert.notEqual(disabled.status,0);assert.match(disabled.stdout+disabled.stderr,/observer not enabled/);assert.deepEqual(tree(disabledCase.home),disabledBefore);
   // Hermes gives plugins.disabled precedence over enabled: neither a fresh hire
@@ -123,7 +150,7 @@ try{
   const disabledOverride=await fixture('observer-disabled-override');disabledOverride.json(disabledOverride.run(['hire','--definition',disabledOverride.definition]));
   const disabledBasePath=join(disabledOverride.fleet,'config.yaml'),disabledBaseConfig=YAML.parse(readFileSync(disabledBasePath,'utf8'));disabledBaseConfig.plugins.disabled=['bloodbank-platform'];writeFileSync(disabledBasePath,YAML.stringify(disabledBaseConfig));
   const disabledProfilePath=join(disabledOverride.profile,'config.yaml'),disabledProfileConfig=YAML.parse(readFileSync(disabledProfilePath,'utf8'));disabledProfileConfig.plugins.disabled=['bloodbank-platform'];writeFileSync(disabledProfilePath,YAML.stringify(disabledProfileConfig));
-  const disabledSnapshot=tree(disabledOverride.home);for(const args of [['audit','--employee','specialist','--json'],['onboard','--employee','specialist','--dry-run','--json'],['onboard','--employee','specialist','--json']]){const refused=disabledOverride.run(args);assert.notEqual(refused.status,0);assert.match(refused.stdout+refused.stderr,/observer not enabled/);if(args[0]==='audit'){const status=JSON.parse(refused.stdout).observer_readiness;assert.deepEqual(status,{installed:false,profile_linked:false,hook_loading:'unverified',live_reply:'unverified'});}assert.deepEqual(tree(disabledOverride.home),disabledSnapshot);}
+  const disabledSnapshot=tree(disabledOverride.home);for(const args of [['audit','--employee','specialist','--json'],['onboard','--employee','specialist','--dry-run','--json'],['onboard','--employee','specialist','--json']]){const refused=disabledOverride.run(args);assert.notEqual(refused.status,0);assert.match(refused.stdout+refused.stderr,/observer not enabled/);if(args[0]==='audit'){const status=JSON.parse(refused.stdout).observer_readiness;assert.deepEqual(status,{installed:null,profile_linked:null,hook_loading:'unverified',live_reply:'unverified'});}assert.deepEqual(tree(disabledOverride.home),disabledSnapshot);}
   const freshDisabled=await fixture('observer-fresh-disabled');const freshConfig=join(freshDisabled.fleet,'config.yaml'),freshBase=YAML.parse(readFileSync(freshConfig,'utf8'));freshBase.plugins.disabled=['bloodbank-platform'];writeFileSync(freshConfig,YAML.stringify(freshBase));const freshBefore=tree(freshDisabled.home);assert.match(freshDisabled.run(['hire','--definition',freshDisabled.definition]).stdout,/observer not enabled/);assert.deepEqual(tree(freshDisabled.home),freshBefore);
   for(const [label,relative,mutate,needle] of [
     ['missing-init','__init__.py',path=>rmSync(path),/entrypoint unavailable/],
@@ -132,11 +159,26 @@ try{
     ['wrong-manifest','plugin.yaml',path=>writeFileSync(path,'name: foreign\nkind: platform\n'),/manifest invalid/],
     ['missing-register','__init__.py',path=>writeFileSync(path,'pass\n'),/entrypoint invalid/],
     ['missing-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,'def register_hooks(ctx):\n    pass\n'),/entrypoint invalid/],
+    ['disconnected-shim','__init__.py',path=>writeFileSync(path,'from missing_nonexistent_module import register\n'),/entrypoint invalid/],
+    ['disconnected-package','bloodbank_hermes_gateway/__init__.py',path=>writeFileSync(path,'from .wrong import register\n'),/entrypoint invalid/],
+    ['disconnected-adapter-import','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .other import register_hooks\ndef register(ctx):\n    register_hooks(ctx)\n'),/entrypoint invalid/],
+    ['noop-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\ndef register(ctx):\n    pass\n'),/entrypoint invalid/],
+    ['unreachable-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\ndef register(ctx):\n    return\n    register_hooks(ctx)\n'),/entrypoint invalid/],
+    ['unreachable-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,'def pre_llm_call(**p): pass\ndef post_llm_call(**p): pass\ndef on_session_end(**p): pass\ndef register_hooks(ctx): pass\ndef never(ctx):\n    ctx.register_hook("pre_llm_call", pre_llm_call)\n    ctx.register_hook("post_llm_call", post_llm_call)\n    ctx.register_hook("on_session_end", on_session_end)\n'),/entrypoint invalid/],
+    ['undefined-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,'def register_hooks(ctx):\n    ctx.register_hook("pre_llm_call", pre_llm_call)\n    ctx.register_hook("post_llm_call", post_llm_call)\n    ctx.register_hook("on_session_end", on_session_end)\n'),/entrypoint invalid/],
+    ['malformed-syntax','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'def register(:\n'),/entrypoint invalid/],
   ]){
     const x=await fixture(`observer-${label}`),source=join(x.dir,'bloodbank-platform',relative);x.json(x.run(['hire','--definition',x.definition]));mutate(source);
-    const before=tree(x.home),audit=x.run(['audit','--employee','specialist','--json']);assert.notEqual(audit.status,0);assert.match(audit.stdout,needle);assert.deepEqual(JSON.parse(audit.stdout).observer_readiness,{installed:false,profile_linked:false,hook_loading:'unverified',live_reply:'unverified'});
+    const before=tree(x.home),audit=x.run(['audit','--employee','specialist','--json']);assert.notEqual(audit.status,0);assert.match(audit.stdout,needle);assert.deepEqual(JSON.parse(audit.stdout).observer_readiness,{installed:null,profile_linked:null,hook_loading:'unverified',live_reply:'unverified'});
     for(const args of [['onboard','--employee','specialist','--dry-run'],['onboard','--employee','specialist']]){const refused=x.run(args);assert.notEqual(refused.status,0);assert.match(refused.stdout+refused.stderr,needle);assert.deepEqual(tree(x.home),before);}
   }
+  const sourceNoExec=await fixture('observer-no-exec');
+  const shim=join(sourceNoExec.dir,'bloodbank-platform/__init__.py'),sentinel=join(sourceNoExec.dir,'executed');writeFileSync(shim,`from bloodbank_hermes_gateway import register\nopen(${JSON.stringify(sentinel)}, "w").write("executed")\n`);
+  sourceNoExec.json(sourceNoExec.run(['hire','--definition',sourceNoExec.definition,'--json']));
+  assert.ok(sourceNoExec.json(sourceNoExec.run(['audit','--employee','specialist','--json'])).ok);assert.equal(existsSync(sentinel),false);
+  const disconnectedFresh=await fixture('observer-fresh-disconnected');writeFileSync(join(disconnectedFresh.dir,'bloodbank-platform/__init__.py'),'from missing_nonexistent_module import register\n');
+  const disconnectedBefore=tree(disconnectedFresh.home),freshRefusal=disconnectedFresh.run(['hire','--definition',disconnectedFresh.definition,'--json']);assert.notEqual(freshRefusal.status,0);assert.match(freshRefusal.stdout+freshRefusal.stderr,/entrypoint invalid/);assert.deepEqual(tree(disconnectedFresh.home),disconnectedBefore);
+  pass('disconnected fresh source refuses before publication and structural checks never execute plugin code');
   pass('disabled precedence and incomplete plugin chain refuse hire/refresh and audit without executing source or altering owned state');
   pass('observer install, preview, missing/foreign/dangling link, source and config gates remain non-destructive; live reply stays unverified');
   const catalogOptions={registryRoot:drift.catalog,home:drift.home,stateHome:drift.env.XDG_STATE_HOME};assert.ok((await addSetSkills('first',['beta'],catalogOptions)).ok);assert.equal(drift.inspect().status,6);

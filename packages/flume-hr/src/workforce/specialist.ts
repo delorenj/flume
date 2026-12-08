@@ -99,9 +99,11 @@ async function prepare(definitionPath: string, expectedEmployee?: string, option
   return { ...p, definition, bytes, source, desk, profile, plan, identity, placement };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
-function projection(p: Prepared, check: boolean) {
-  const adapter = join(resolveFlumeRoot(), "templates/hermes-agent/scripts/hermes-specialist-profile.py");
-  const run = spawnSync("python3", [adapter, ...(check ? ["--check"] : [])], {
+function projection(p: Prepared, check: boolean, guardObserver = true) {
+  const root = resolveFlumeRoot();
+  const adapter = join(root, "templates/hermes-agent/scripts/hermes-specialist-profile.py");
+  const command = [join(root, "scripts/specialist-observer-render.py"), "--renderer", adapter, ...(guardObserver ? [] : ["--no-observer-guard"])];
+  const run = spawnSync("python3", [...command, ...(check ? ["--check"] : [])], {
     input: JSON.stringify({ ...specialistPolicyRequest(p.definition, resolveFlumeRoot()), definition: join(p.desk, "agent.yaml") }), encoding: "utf8", timeout: 35_000,
     env: { ...process.env, HERMES_FLEET_HOME: p.hermesRoot, PYTHONDONTWRITEBYTECODE: "1" },
   });
@@ -117,9 +119,9 @@ function projection(p: Prepared, check: boolean) {
   announceBankWarnings(p.definition.id, [...banks.warnings, ...(result.workspace_warnings ?? [])]);
   return { ...result, bank_check: banks };
 }
-function observer(p: Prepared, check: boolean): { changed: string[] } {
+function observer(p: Prepared, check: boolean, currentConfig = false): { changed: string[] } {
   const root = resolveFlumeRoot();
-  const run = spawnSync("python3", [join(root, "scripts/specialist-observer.py"), ...(check ? ["--check"] : []),
+  const run = spawnSync("python3", [join(root, "scripts/specialist-observer.py"), ...(check ? ["--check"] : []), ...(currentConfig ? ["--current-config"] : []),
     "--source", join(p.hermesRoot, "plugins/bloodbank-platform"), "--profile", p.profile,
     "--base-config", join(p.hermesRoot, "config.yaml"),
     "--lock-source", join(root, "templates/hermes-agent/template/.scripts/lib/profile-config-lock.py")],
@@ -298,14 +300,15 @@ export async function auditSpecialist(employee: string) {
   const p = await prepare(join(home, ".agents/workforce", employee, "agent.yaml"), employee, {}, false);
   const marker = ownership(p, false);
   if (marker.status !== "complete") throw new Error("Incomplete specialist publication: desk marker is pending");
-  const config = projection(p, true);
+  const config = projection(p, true, false);
   const drift = config.replaced_drift?.paths ?? [];
   const problems = [...config.changed.map(file => file === "config.yaml" && drift.length
     ? `Profile projection differs: config.yaml (base-owned drift from a moved fleet base or a Hermes migration: ${drift.slice(0, 6).join(", ")}${drift.length > 6 ? ` +${drift.length - 6} more` : ""}; onboard re-renders it and keeps a backup)`
     : `Profile projection differs: ${file}`), ...await auditRoleSelection(employee, p.profile, p.definition.skills, p.selection)];
-  let observerReadiness: { installed: boolean; profile_linked: boolean; hook_loading: "unverified"; live_reply: "unverified" } = { installed: false, profile_linked: false, hook_loading: "unverified", live_reply: "unverified" };
+  let observerReadiness: { installed: boolean | null; profile_linked: boolean | null; hook_loading: "unverified"; live_reply: "unverified" } = { installed: null, profile_linked: null, hook_loading: "unverified", live_reply: "unverified" };
   try {
-    const observed = observer(p, true);
+    projection(p, true);
+    const observed = observer(p, true, true);
     observerReadiness = { installed: true, profile_linked: observed.changed.length === 0, hook_loading: "unverified", live_reply: "unverified" };
     if (observed.changed.length) problems.push("Bloodbank final-answer observer missing from specialist profile (gateway restart and live request/reply verification still required)");
   } catch (error) {
