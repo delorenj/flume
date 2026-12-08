@@ -18,6 +18,7 @@ import { applyRoleSelection, auditRoleSelection, planRoleSelection, previewRoleS
 import { validateNamedAgent } from "./validator";
 import { specialistPolicyRequest, specialistSchedulingRequest } from "./scheduling";
 import { provisionMemberCredential } from "../hire/MemberGatewayCredential";
+import { announceBankWarnings, checkRecallBanks, type RecallBankCheck } from "./recall-banks";
 
 const EMPLOYMENT = "portable-specialist";
 const MARKER = ".flume-specialist.json";
@@ -107,8 +108,14 @@ function projection(p: Prepared, check: boolean) {
   if (run.error || run.status !== 0) throw new Error(run.error?.message || run.stderr.trim() || "Specialist profile projection failed");
   // replaced_drift: base-owned leaves a moved fleet base or a Hermes migration left in config.yaml; onboard
   // re-renders them and keeps the replaced bytes at `backup` (null in --check).
-  return JSON.parse(run.stdout) as { changed: string[]; write_bank: string; recall_banks: string[];
+  const result = JSON.parse(run.stdout) as { changed: string[]; write_bank: string; recall_banks: string[];
+    recall_additional_banks?: string[]; workspaces?: Array<{ path: string; bank: string | null }>; workspace_warnings?: string[];
     replaced_drift?: { paths: string[]; backup: string | null } };
+  // Every bank the runtime will recall from must exist under its exact-case name; a typo renders cleanly and
+  // recalls nothing, so say so on every hire, onboard, audit and launch rather than at the first missing memory.
+  const banks: RecallBankCheck = checkRecallBanks(p.definition.id, [...result.recall_banks, ...(result.recall_additional_banks ?? [])]);
+  announceBankWarnings(p.definition.id, [...banks.warnings, ...(result.workspace_warnings ?? [])]);
+  return { ...result, bank_check: banks };
 }
 function row(p: Prepared) {
   return { employment: EMPLOYMENT, definition_path: join(p.desk, "agent.yaml"), desk_path: p.desk,
