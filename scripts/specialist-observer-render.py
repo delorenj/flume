@@ -29,17 +29,18 @@ def validate(config):
 
 
 @contextlib.contextmanager
-def read_only_lock(profile, timeout):
-    """Lock an existing canonical lock inode without creating or chmod'ing it."""
+def read_only_lock(profile, timeout, state):
+    """Use the existing canonical lock, or report a provisional unlocked snapshot."""
     lock = profile.parent / f".{profile.name}.config.lock"
     if lock.is_symlink():
         raise ValueError(f"refusing profile config lock symlink: {lock}")
+    fd_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        fd = os.open(lock, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+        fd = os.open(lock, fd_flags)
     except FileNotFoundError:
-        # Fresh profiles have no existing mutable profile state.
-        if profile.exists():
-            raise ValueError(f"canonical profile config lock absent: {lock}")
+        # This snapshot cannot serialize with a concurrent writer. The apply
+        # path repeats all checks under the canonical lock before publication.
+        state["missing"] = True
         yield
         return
     try:
@@ -84,14 +85,17 @@ def main():
         return result
 
     renderer.r.expected_config = expected_config
+    lock_state = {"missing": not renderer.r.PROFILES.exists()}
     if args.check:
         timeout = renderer.r.PROFILE_LOCK._timeout_seconds()
-        renderer.r.PROFILE_LOCK.ProfileConfigLock = lambda profile: read_only_lock(profile, timeout)
+        renderer.r.PROFILE_LOCK.ProfileConfigLock = lambda profile: read_only_lock(profile, timeout, lock_state)
     if args.no_observer_guard:
         if not args.check:
             raise ValueError("observer guard can only be bypassed for read-only audit")
         renderer.r.expected_config = expected
     result = renderer.project(json.load(sys.stdin), args.check)
+    if args.check:
+        result["profile_lock"] = "absent_unlocked_preview" if lock_state["missing"] else "held"
     if not guarded and not args.no_observer_guard:
         raise ValueError("specialist renderer did not expose its proposed config")
     print(json.dumps(result))

@@ -121,9 +121,20 @@ try{
   const absentLock=join(readonlyLock.fleet,'profiles/.specialist.config.lock');assert.equal(existsSync(absentLock),false);
   readonlyLock.json(readonlyLock.run(['hire','--definition',readonlyLock.definition,'--dry-run','--json']));assert.equal(existsSync(absentLock),false);
   readonlyLock.json(readonlyLock.run(['hire','--definition',readonlyLock.definition]));rmSync(absentLock);
-  const noLockBefore=tree(readonlyLock.home),noLock=readonlyLock.run(['onboard','--employee','specialist','--dry-run','--json']);
-  assert.notEqual(noLock.status,0);assert.match(noLock.stdout+noLock.stderr,/canonical profile config lock absent/);assert.equal(existsSync(absentLock),false);assert.deepEqual(tree(readonlyLock.home),noLockBefore);
-  pass('preview creates no canonical lock and refuses an existing profile without its lock');
+  const noLockBefore=tree(readonlyLock.home),noLock=readonlyLock.json(readonlyLock.run(['onboard','--employee','specialist','--dry-run','--json']));
+  assert.equal(noLock.projection.profile_lock,'absent_unlocked_preview');assert.equal(existsSync(absentLock),false);assert.deepEqual(tree(readonlyLock.home),noLockBefore);
+  const missingLink=join(readonlyLock.profile,'plugins/bloodbank-platform');rmSync(missingLink);
+  const beforeMissing=tree(readonlyLock.home),lockPreview=readonlyLock.json(readonlyLock.run(['onboard','--employee','specialist','--dry-run','--json']));
+  assert.equal(lockPreview.projection.profile_lock,'absent_unlocked_preview');assert.deepEqual(lockPreview.observer.changed,['plugins/bloodbank-platform']);assert.equal(existsSync(absentLock),false);assert.deepEqual(tree(readonlyLock.home),beforeMissing);
+  const lockAudit=readonlyLock.run(['audit','--employee','specialist','--json']);assert.notEqual(lockAudit.status,0);assert.match(lockAudit.stdout,/Profile config lock absent/);assert.equal(JSON.parse(lockAudit.stdout).observer_readiness.installed,null);assert.equal(existsSync(absentLock),false);
+  assert.equal(readonlyLock.json(readonlyLock.run(['onboard','--employee','specialist','--json'])).changed,true);assert.ok(lstatSync(absentLock).isFile());assert.equal(readlinkSync(missingLink),join(readonlyLock.dir,'bloodbank-platform'));assert.equal(readonlyLock.json(readonlyLock.run(['onboard','--employee','specialist','--json'])).changed,false);
+  for(const variant of ['symlink','dangling','directory','fifo']){
+    rmSync(absentLock,{force:true});if(variant==='directory')mkdirSync(absentLock);else if(variant==='fifo')assert.equal(spawnSync('mkfifo',[absentLock]).status,0);else symlinkSync(join(readonlyLock.dir,variant==='symlink'?'agent.yaml':'missing-lock-target'),absentLock);
+    const s=lstatSync(absentLock),before=tree(readonlyLock.home);
+    for(const args of [['onboard','--employee','specialist','--dry-run','--json'],['onboard','--employee','specialist','--json']]){const r=readonlyLock.run(args);assert.notEqual(r.status,0);assert.match(r.stdout+r.stderr,/profile config lock/);assert.deepEqual(tree(readonlyLock.home),before);assert.equal(lstatSync(absentLock).ino,s.ino);}
+    rmSync(absentLock,{recursive:true});
+  }
+  pass('missing profile lock previews without writes, audit remains provisional, canonical apply repairs and refuses foreign locks');
   for(const which of ['base','delta']){
     const x=await fixture(`observer-proposed-${which}`);x.json(x.run(['hire','--definition',x.definition]));
     const path=which==='base'?join(x.fleet,'config.yaml'):join(x.profile,'config.delta.yaml');
@@ -166,12 +177,29 @@ try{
     ['unreachable-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\ndef register(ctx):\n    return\n    register_hooks(ctx)\n'),/entrypoint invalid/],
     ['unreachable-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,'def pre_llm_call(**p): pass\ndef post_llm_call(**p): pass\ndef on_session_end(**p): pass\ndef register_hooks(ctx): pass\ndef never(ctx):\n    ctx.register_hook("pre_llm_call", pre_llm_call)\n    ctx.register_hook("post_llm_call", post_llm_call)\n    ctx.register_hook("on_session_end", on_session_end)\n'),/entrypoint invalid/],
     ['undefined-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,'def register_hooks(ctx):\n    ctx.register_hook("pre_llm_call", pre_llm_call)\n    ctx.register_hook("post_llm_call", post_llm_call)\n    ctx.register_hook("on_session_end", on_session_end)\n'),/entrypoint invalid/],
+    ['generator-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\ndef register(ctx):\n    register_hooks(ctx)\n    yield None\n'),/entrypoint invalid/],
+    ['yieldfrom-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\ndef register(ctx):\n    register_hooks(ctx)\n    yield from ()\n'),/entrypoint invalid/],
+    ['async-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\nasync def register(ctx):\n    register_hooks(ctx)\n'),/entrypoint invalid/],
+    ['async-generator-adapter','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'from .plugin import register_hooks\nasync def register(ctx):\n    register_hooks(ctx)\n    yield None\n'),/entrypoint invalid/],
+    ['generator-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,readFileSync(path,'utf8')+'    yield None\n'),/entrypoint invalid/],
+    ['yieldfrom-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,readFileSync(path,'utf8')+'    yield from ()\n'),/entrypoint invalid/],
+    ['async-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,readFileSync(path,'utf8').replace('def register_hooks(ctx):','async def register_hooks(ctx):')),/entrypoint invalid/],
+    ['async-generator-hooks','bloodbank_hermes_gateway/plugin.py',path=>writeFileSync(path,readFileSync(path,'utf8').replace('def register_hooks(ctx):','async def register_hooks(ctx):')+'    yield None\n'),/entrypoint invalid/],
     ['malformed-syntax','bloodbank_hermes_gateway/adapter.py',path=>writeFileSync(path,'def register(:\n'),/entrypoint invalid/],
   ]){
     const x=await fixture(`observer-${label}`),source=join(x.dir,'bloodbank-platform',relative);x.json(x.run(['hire','--definition',x.definition]));mutate(source);
     const before=tree(x.home),audit=x.run(['audit','--employee','specialist','--json']);assert.notEqual(audit.status,0);assert.match(audit.stdout,needle);assert.deepEqual(JSON.parse(audit.stdout).observer_readiness,{installed:null,profile_linked:null,hook_loading:'unverified',live_reply:'unverified'});
     for(const args of [['onboard','--employee','specialist','--dry-run'],['onboard','--employee','specialist']]){const refused=x.run(args);assert.notEqual(refused.status,0);assert.match(refused.stdout+refused.stderr,needle);assert.deepEqual(tree(x.home),before);}
+    if(/(?:generator|yieldfrom|async)/u.test(label)){
+      const fresh=await fixture(`fresh-${label}`);mutate(join(fresh.dir,'bloodbank-platform',relative));const freshBefore=tree(fresh.home);
+      const refused=fresh.run(['hire','--definition',fresh.definition,'--json']);assert.notEqual(refused.status,0);assert.match(refused.stdout+refused.stderr,needle);assert.deepEqual(tree(fresh.home),freshBefore);
+    }
   }
+  const nested=await fixture('observer-nested-generator');
+  const nestedAdapter=join(nested.dir,'bloodbank-platform/bloodbank_hermes_gateway/adapter.py'),nestedPlugin=join(nested.dir,'bloodbank-platform/bloodbank_hermes_gateway/plugin.py');
+  writeFileSync(nestedAdapter,readFileSync(nestedAdapter,'utf8').replace('    register_hooks(ctx)','    def helper():\n        yield None\n    register_hooks(ctx)'));
+  writeFileSync(nestedPlugin,readFileSync(nestedPlugin,'utf8').replace('def register_hooks(ctx):','def register_hooks(ctx):\n    def helper():\n        yield from ()'));
+  nested.json(nested.run(['hire','--definition',nested.definition]));assert.ok(nested.json(nested.run(['audit','--employee','specialist','--json'])).ok);
   const sourceNoExec=await fixture('observer-no-exec');
   const shim=join(sourceNoExec.dir,'bloodbank-platform/__init__.py'),sentinel=join(sourceNoExec.dir,'executed');writeFileSync(shim,`from bloodbank_hermes_gateway import register\nopen(${JSON.stringify(sentinel)}, "w").write("executed")\n`);
   sourceNoExec.json(sourceNoExec.run(['hire','--definition',sourceNoExec.definition,'--json']));

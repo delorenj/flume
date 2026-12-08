@@ -112,7 +112,7 @@ function projection(p: Prepared, check: boolean, guardObserver = true) {
   // re-renders them and keeps the replaced bytes at `backup` (null in --check).
   const result = JSON.parse(run.stdout) as { changed: string[]; write_bank: string; recall_banks: string[];
     recall_additional_banks?: string[]; workspaces?: Array<{ path: string; bank: string | null }>; workspace_warnings?: string[];
-    replaced_drift?: { paths: string[]; backup: string | null } };
+    replaced_drift?: { paths: string[]; backup: string | null }; profile_lock?: "held" | "absent_unlocked_preview" };
   // Every bank the runtime will recall from must exist under its exact-case name; a typo renders cleanly and
   // recalls nothing, so say so on every hire, onboard, audit and launch rather than at the first missing memory.
   const banks: RecallBankCheck = checkRecallBanks(p.definition.id, [...result.recall_banks, ...(result.recall_additional_banks ?? [])]);
@@ -305,9 +305,10 @@ export async function auditSpecialist(employee: string) {
   const problems = [...config.changed.map(file => file === "config.yaml" && drift.length
     ? `Profile projection differs: config.yaml (base-owned drift from a moved fleet base or a Hermes migration: ${drift.slice(0, 6).join(", ")}${drift.length > 6 ? ` +${drift.length - 6} more` : ""}; onboard re-renders it and keeps a backup)`
     : `Profile projection differs: ${file}`), ...await auditRoleSelection(employee, p.profile, p.definition.skills, p.selection)];
+  if (config.profile_lock === "absent_unlocked_preview") problems.push("Profile config lock absent: audit snapshot is unlocked; onboard establishes and rechecks the canonical lock");
   let observerReadiness: { installed: boolean | null; profile_linked: boolean | null; hook_loading: "unverified"; live_reply: "unverified" } = { installed: null, profile_linked: null, hook_loading: "unverified", live_reply: "unverified" };
   try {
-    projection(p, true);
+    if (projection(p, true).profile_lock === "absent_unlocked_preview") throw new Error("observer snapshot is unlocked until the canonical profile lock is established");
     const observed = observer(p, true, true);
     observerReadiness = { installed: true, profile_linked: observed.changed.length === 0, hook_loading: "unverified", live_reply: "unverified" };
     if (observed.changed.length) problems.push("Bloodbank final-answer observer missing from specialist profile (gateway restart and live request/reply verification still required)");

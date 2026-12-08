@@ -67,6 +67,40 @@ def source_ready(target):
             fail(relative, f"missing or ambiguous {name}")
         return matches[0]
 
+    def synchronous_entrypoint(relative, name):
+        node = function(relative, name)
+        if not isinstance(node, ast.FunctionDef):
+            fail(relative, f"{name} must be synchronous")
+
+        class YieldFinder(ast.NodeVisitor):
+            found = False
+
+            def visit_Yield(self, node):
+                self.found = True
+
+            def visit_YieldFrom(self, node):
+                self.found = True
+
+            # A nested scope's yields do not make the outer function a generator.
+            def visit_FunctionDef(self, node):
+                pass
+
+            def visit_AsyncFunctionDef(self, node):
+                pass
+
+            def visit_Lambda(self, node):
+                pass
+
+            def visit_ClassDef(self, node):
+                pass
+
+        finder = YieldFinder()
+        for statement in node.body:
+            finder.visit(statement)
+        if finder.found:
+            fail(relative, f"{name} must not be a generator")
+        return node
+
     def reachable_prefix(body):
         # The maintained contract uses unconditional top-level calls. A direct
         # return/raise before them cannot count as registration.
@@ -77,7 +111,7 @@ def source_ready(target):
             result.append(stmt)
         return result
 
-    register = function(adapter, "register")
+    register = synchronous_entrypoint(adapter, "register")
     if not register.args.args:
         fail(adapter, "register has no context")
     context = register.args.args[0].arg
@@ -86,7 +120,7 @@ def source_ready(target):
                and len(stmt.value.args) == 1 and isinstance(stmt.value.args[0], ast.Name)
                and stmt.value.args[0].id == context and not stmt.value.keywords for stmt in reachable_prefix(register.body)):
         fail(adapter, "register does not call register_hooks")
-    hooks = function(plugin, "register_hooks")
+    hooks = synchronous_entrypoint(plugin, "register_hooks")
     if not hooks.args.args:
         fail(plugin, "register_hooks has no context")
     context = hooks.args.args[0].arg
