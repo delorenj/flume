@@ -434,26 +434,36 @@ const routable = (role, extra = {}) => ({ role, profile_name: undefined, bloodba
   assert.doesNotMatch(audit(repo, fleet), /off-pm: (?:no )?platform_toolsets/, "a PM with routing disabled must not be reported");
 }
 
-// 16. Least privilege. A routable employee that is NOT a delegating PM has never
-//     had terminal, file or delegation on an unattended turn, and rendering the
-//     base must not quietly hand them over.
+// 16. Pins hold. A routable non-delegating employee is checked only against
+//     what its delta deliberately pins away: a render must never quietly widen a
+//     narrowed desk, but an unpinned specialist doing real work keeps its tools
+//     (2026-12-10: 13 working desks were flagged by the old blanket rule).
+{
+  const fleet = makeFleet({});
+  addProfile(fleet, "unpinned", withBloodbank(PM_LIST));
+  writeRegistry(fleet, { unpinned: { ...routable("reporter"), profile_name: "unpinned" } });
+  assert.doesNotMatch(audit(repo, fleet), /unpinned/, "an unpinned working specialist must not be reported");
+}
 {
   const fleet = makeFleet({});
   addProfile(fleet, "widened", withBloodbank(PM_LIST));
+  writeFileSync(join(fleet, "profiles", "widened", "config.delta.yaml"),
+    yamlDump({ "x-pjangler-merge": { list_patches: { "platform_toolsets.bloodbank": { remove: ["delegation", "terminal", "file"] } } } }));
   writeRegistry(fleet, { widened: { ...routable("reporter"), profile_name: "widened" } });
-  const out = audit(repo, fleet);
-  assert.match(out, /widened \(role reporter\) is not a delegating PM but its Bloodbank turns can use delegation, terminal, file/,
-    "a restricted employee that gained the power trio must be reported");
+  assert.match(audit(repo, fleet), /widened \(role reporter\) pins delegation, terminal, file off its Bloodbank turns .* but its generated config still carries them/,
+    "a pinned employee whose render regained the pinned toolsets must be reported");
 }
 {
   const fleet = makeFleet({});
-  addProfile(fleet, "pinned", withBloodbank([]));
+  addProfile(fleet, "pinned", withBloodbank(["skills", "web"]));
+  writeFileSync(join(fleet, "profiles", "pinned", "config.delta.yaml"),
+    yamlDump({ "x-pjangler-merge": { list_patches: { "platform_toolsets.bloodbank": { remove: ["delegation", "terminal", "file"] } } } }));
   writeRegistry(fleet, { pinned: { ...routable("reporter"), profile_name: "pinned" } });
-  assert.doesNotMatch(audit(repo, fleet), /pinned \(role/, "a restricted employee pinned to no toolsets must not be reported");
+  assert.doesNotMatch(audit(repo, fleet), /pinned \(role/, "a pinned employee whose render honours the pin must not be reported");
 }
 // Directors and engineering managers delegate like PMs (2026-11-15): carrying the
 // list is correct, and a director pinned to MCP only is the failure.
-for (const role of ["director", "em"]) {
+for (const role of ["director", "em", "hr-director"]) {
   const fleet = makeFleet({});
   addProfile(fleet, `full-${role}`, withBloodbank(PM_LIST));
   addProfile(fleet, `bare-${role}`, withBloodbank([]));

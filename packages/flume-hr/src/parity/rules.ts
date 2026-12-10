@@ -1826,8 +1826,6 @@ function fleetHome(ctx: Context): string {
 // supports_async_delivery = False), and a worker inherits the PM turn's
 // toolsets, so terminal and file are here for the workers.
 const BLOODBANK_PM_TOOLSETS = ["delegation", "terminal", "file", "skills"] as const;
-// The power a non-PM employee must NOT gain on an unattended turn.
-const BLOODBANK_POWER_TOOLSETS = ["delegation", "terminal", "file"] as const;
 // The gateway every agent inference path must go through -- provider, host, label and curated routes -- is a
 // fact about the HOST, not a constant of this rule: big-chungus's values are the default (DEFAULT_GATEWAY_POLICY)
 // and a host overlay (kernel/host-overlay.ts `gateway:`) replaces them for another host. Every helper below takes
@@ -3960,9 +3958,15 @@ return [
     //   1. the fleet base carries the list (else the next render drops it);
     //   2. every bloodbank-routable PM's GENERATED config carries it (a desk that
     //      was never re-rendered is stale and the base check cannot see that);
-    //   3. no routable non-PM employee (reporter, legal, director) has
-    //      delegation, terminal or file: they have always had none, and a render
-    //      of the base must never quietly widen a least-privilege desk.
+    //   3. a routable non-delegating employee whose delta PINS toolsets away
+    //      (x-pjangler-merge list_patches platform_toolsets.bloodbank remove) never
+    //      has them in its generated config: a render of the base must never quietly
+    //      widen a desk someone deliberately narrowed. An employee with no pin is
+    //      not reported: on 2026-12-10, 13 unpinned specialists and directors were
+    //      doing real Bloodbank work with terminal, file and delegation (marge-simpson,
+    //      peter-griffin, rererere, penny, infra-specialist), and stripping them to
+    //      satisfy the old blanket rule would have broken that work. Homelab:
+    //      momentum beats least privilege (Jarad 2026-11-15).
     id: "hermes.bloodbank-toolsets",
     title: "Bloodbank-dispatched PM turns can delegate a worker",
     // Host-scoped: $HOME/.hermes/{config.yaml,agents-registry.yaml,profiles}.
@@ -4046,9 +4050,20 @@ return [
           const deadline = toolDeadlineProblem(cfg);
           if (deadline) details.push(`${agentId}: ${deadline}; re-render: hermes-profile-config.py render --profile ${profile}`);
         } else if (list !== null) {
-          const power = BLOODBANK_POWER_TOOLSETS.filter((t) => list.includes(t));
-          if (power.length) {
-            details.push(`${agentId} (role ${String(entry.role ?? "unknown")}) is not a delegating PM but its Bloodbank turns can use ${power.join(", ")}; pin it in ${join(fleetRoot, "profiles", profile, "config.delta.yaml")} with x-pjangler-merge list_patches platform_toolsets.bloodbank remove`);
+          const deltaPath = join(fleetRoot, "profiles", profile, "config.delta.yaml");
+          let pinned: string[] = [];
+          const rawDelta = safeReadText(deltaPath);
+          if (rawDelta !== null) {
+            try {
+              const remove = (YAML.parse(rawDelta) ?? {})?.["x-pjangler-merge"]?.list_patches?.["platform_toolsets.bloodbank"]?.remove;
+              if (Array.isArray(remove)) pinned = remove.map(String);
+            } catch {
+              details.push(`${agentId}: unparseable delta ${deltaPath}; its Bloodbank pin cannot be checked`);
+            }
+          }
+          const widened = pinned.filter((t) => list.includes(t));
+          if (widened.length) {
+            details.push(`${agentId} (role ${String(entry.role ?? "unknown")}) pins ${widened.join(", ")} off its Bloodbank turns in ${deltaPath}, but its generated config still carries them; re-render: hermes-profile-config.py render --profile ${profile}`);
           }
         }
       }
@@ -4057,7 +4072,7 @@ return [
         id: "hermes.bloodbank-toolsets",
         title,
         status: details.length === 0 ? "pass" : "fail",
-        summary: details.length === 0 ? "Bloodbank-dispatched PM turns can delegate; restricted employees stay restricted" : `${details.length} Bloodbank toolset issue(s) detected`,
+        summary: details.length === 0 ? "Bloodbank-dispatched PM turns can delegate; pinned employees stay pinned" : `${details.length} Bloodbank toolset issue(s) detected`,
         details,
         // Fleet-wide, operator-owned values: a wrong guess would change what
         // every agent can do at once, so this reports and lets the operator edit.

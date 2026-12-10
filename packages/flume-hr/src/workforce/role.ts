@@ -42,8 +42,15 @@ export async function skillsProblems(role:RoleDeclaration, employee:string, opti
   try {await resolveRoleLoadout(role.skills,selectionContext(options,paths(options)));return [];}
   catch(error){return [`${employee}: skills loadout does not resolve: ${(error as Error).message}`];}
 }
+/**
+ * Does this role hand work to workers (and so need delegation, terminal and file on unattended turns)?
+ * PMs, EMs and every director: Jarad 2026-11-15, "a director needs root tools", after an MCP-only pin
+ * left tolt-director unable to read its ticket. That holds for any director title (hr-director,
+ * context-director, ...), not only the bare `director` role.
+ */
 export function roleDelegatesWorkers(role: RoleDeclaration): boolean {
-  return ["pm", "em", "director"].includes(role.role) || role.behavior?.delegate_all_code_changes === true;
+  return ["pm", "em", "director"].includes(role.role) || role.role.endsWith("-director")
+    || role.behavior?.delegate_all_code_changes === true;
 }
 export function readRoleDeclaration(root:string, role:string, post="", profile=post): RoleDeclaration {
   if (!/^[a-z0-9][a-z0-9_-]*$/u.test(role)) throw new Error("Unsafe role filename");
