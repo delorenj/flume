@@ -3836,6 +3836,29 @@ return [
       }
 
       if (cfg) {
+        // Headless gateway turns cannot prompt to unlock a browser vault. Both
+        // managers silently shipped locked fleet-wide despite installed CLIs.
+        const onepassword = cfg?.vault?.onepassword;
+        const bitwarden = cfg?.vault?.bitwarden;
+        if (onepassword?.enabled !== false) {
+          if (onepassword?.ambient_auth !== true) details.push("vault.onepassword.ambient_auth must be true for headless browser vault access (or disable the manager)");
+          if (!onepassword?.binary_path) details.push("vault.onepassword.binary_path is unset — PATH resolution could reach /usr/bin/op; pin the op-router binary");
+          else if (onepassword.binary_path === "/usr/bin/op") details.push("vault.onepassword.binary_path must not be /usr/bin/op — pin the op-router binary instead");
+          if (typeof onepassword?.display_name === "string" && /1password/i.test(onepassword.display_name)) details.push("vault.onepassword.display_name must not contain 1Password — use DeLoSecrets");
+        }
+        if (bitwarden?.enabled !== false) {
+          const session = bitwarden?.session_file;
+          let valid = false;
+          if (typeof session === "string" && session.trim()) {
+            const path = session === "~" ? ctx.homeDir : session.startsWith("~/") ? join(ctx.homeDir, session.slice(2)) : session;
+            try {
+              const st = statSync(path);
+              valid = st.isFile() && (st.mode & 0o7777) === 0o600 && st.size > 0;
+            } catch { /* Missing or inaccessible session. */ }
+          }
+          if (!valid) details.push("vault.bitwarden.session_file must name a non-empty regular file with mode 0600 — run `bw-bridge unlock` in a real terminal on big-chungus");
+        }
+
         // TTS provider must be the REGISTRY KEY, not the product name. "voxxy"
         // is the service (swappable engines: voxcpm/vibevoice/elevenlabs); the
         // Hermes plugin registers as "vox". An unknown provider does not error —

@@ -19,7 +19,7 @@
 // These assert the audit REPORTS those states — a rule that only ever passes
 // is indistinguishable from a rule that does nothing.
 import assert from "node:assert/strict";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -118,6 +118,7 @@ const BASE_CONFIG = {
     pre_tool_call: [{ command: hookCommand("pre_tool_call"), timeout: 5 }],
     post_tool_call: [{ command: hookCommand("post_tool_call"), timeout: 5 }],
   },
+  vault: { onepassword: { enabled: false }, bitwarden: { enabled: false } },
   memory: { provider: "hindsight" },
   agent: { disabled_toolsets: [] },
   skills: { external_dirs: [join(FLEET_HOME, ".agents", "skills")] },
@@ -648,6 +649,27 @@ const withoutKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter((
   const f = auditRule(repo, makeFleet({ overrides: { terminal: { env_passthrough: [] } } }), "hermes.fleet-config");
   assert.equal(f.status, "fail");
   assert.match(f.text, /terminal\.env_passthrough lacks PLANE_API_KEY/, "a base that scrubs the employee's Plane key must be reported");
+}
+
+// Browser vaults must be usable without an interactive unlock prompt.
+{
+  const missing = auditRule(repo, makeFleet({ overrides: { vault: undefined } }), "hermes.fleet-config");
+  assert.equal(missing.status, "fail");
+  assert.match(missing.text, /ambient_auth must be true/);
+  assert.match(missing.text, /PATH resolution could reach \/usr\/bin\/op/);
+  assert.match(missing.text, /run `bw-bridge unlock`/);
+  const session = join(tmp("vault-session-"), "session");
+  writeFileSync(session, "fixture", { mode: 0o600 });
+  const vault = { onepassword: { ambient_auth: true, binary_path: "/example/op", display_name: "DeLoSecrets" }, bitwarden: { session_file: session } };
+  assert.equal(auditRule(repo, makeFleet({ overrides: { vault } }), "hermes.fleet-config").status, "pass");
+  chmodSync(session, 0o644);
+  assert.match(auditRule(repo, makeFleet({ overrides: { vault } }), "hermes.fleet-config").text, /mode 0600/);
+  chmodSync(session, 0o600);
+  const frozen = { ...vault, onepassword: { ...vault.onepassword, binary_path: "/usr/bin/op", display_name: "1Password" } };
+  const finding = auditRule(repo, makeFleet({ overrides: { vault: frozen } }), "hermes.fleet-config");
+  assert.equal(finding.status, "fail");
+  assert.match(finding.text, /binary_path must not be \/usr\/bin\/op/);
+  assert.match(finding.text, /display_name must not contain 1Password/);
 }
 
 // 21. ALL inference routes through the gateway, not just delegated workers.

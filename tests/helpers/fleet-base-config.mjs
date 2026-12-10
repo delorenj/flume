@@ -76,6 +76,8 @@ export function fleetBaseConfig(homeDir) {
       pre_tool_call: hook("pre_tool_call"),
       post_tool_call: hook("post_tool_call"),
     },
+    // These fixtures do not exercise browser vault access.
+    vault: { onepassword: { enabled: false }, bitwarden: { enabled: false } },
     memory: { provider: "hindsight" },
     agent: { disabled_toolsets: [] },
     // Each employee's own Plane key reaches its terminal (FLUME-93).
