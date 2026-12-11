@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { buildSync } from "esbuild";
 import YAML from "yaml";
 import { createSet, addSetSkills } from "@delorenj/skillex";
+import { installObserverFixture } from "./specialist-observer-fixture.mjs";
 import { canonicalPolicy, policySection, START, END } from "../scripts/lib/handback-policy.mjs";
 import { canonicalPolicy as schedulingPolicy, policySection as schedulingSection, START as SCHEDULE_START, END as SCHEDULE_END } from "../scripts/lib/scheduling-policy.mjs";
 
@@ -112,7 +113,8 @@ try {
     writeFileSync(join(skill, "SKILL.md"), "---\nname: handback-fixture\ndescription: Private handback regression fixture.\n---\n");
     const options = { home, registryRoot: catalog, stateHome: join(home, ".local/state") };
     assert.ok((await createSet("fixture-set", options)).ok); assert.ok((await addSetSkills("fixture-set", ["handback-fixture"], options)).ok);
-    writeFileSync(join(fleet, "config.yaml"), YAML.stringify({ model: { default: "automaticai/personal/sol" } }));
+    installObserverFixture(work, fleet);
+    writeFileSync(join(fleet, "config.yaml"), YAML.stringify({ model: { default: "automaticai/personal/sol" }, plugins: { enabled: ["bloodbank-platform"] } }));
     writeFileSync(join(fleet, "agents-registry.yaml"), "agents: {}\n");
     const source = join(work, "public-agent.yaml"), sourceBytes = YAML.stringify(definition); writeFileSync(source, sourceBytes);
     const bin = join(work, "public-bin"), calls = join(work, "fixture-credential-calls"); mkdirSync(bin);
