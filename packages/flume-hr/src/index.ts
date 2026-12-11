@@ -52,6 +52,7 @@ import { formatPlaneCommentResult, verifyPlaneComments } from "./workforce/plane
 import { runEmployeeCommand } from "./workforce/launcher";
 import { disableLaunch, enableLaunch, formatLaunchPlan, formatLaunchStatus, launchStatus } from "./workforce/launch";
 import { reconcileAuthority, reconcileCoverage, reconcileTicketAuthority } from "./workforce/reconcile";
+import { desksWithoutOwnKey, ensureGatewayKey, formatGatewayKeyResult, formatGatewayKeyStatus, gatewayKeyStatus, resolveDeskProfile, rotateGatewayKey, setGatewayKey, type GatewayKeyResult } from "./workforce/gateway-key";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import YAML from "yaml";
@@ -610,7 +611,7 @@ identityCmd
 identityCmd
   .command("rotate")
   .argument("<employee>", "Registry id, unhired specialist, or person name")
-  .argument("<provider>", "cloudflare_access | github | plane (gateway rotation is FLUME-39)")
+  .argument("<provider>", "cloudflare_access | github | plane (gateway rotation is `flume gateway-key rotate`)")
   .description("FLUME-53: change a binding's credential_ref and nothing else; the principal, instance and native actor stay. The old key is reported manual-action-required, never assumed revoked (preview unless --apply)")
   .requiredOption("--credential-ref <ref>", "op:// reference to the new credential; never a value")
   .option("--principal <id>", "Must equal the current principal; a different one is a different identity")
@@ -979,6 +980,79 @@ channelCmd
   .option("--json", "Output machine-parseable JSON")
   .action(async (employee: string | undefined, options) => {
     await channelResult(() => channelVerify(employee, { platform: options.platform, parkRejected: Boolean(options.parkRejected), reason: options.reason, apply: Boolean(options.apply), noReload: options.reload === false }), options.json, formatChannelVerify);
+  });
+
+// ============================================================================
+// GATEWAY KEYS: every desk on its own AutomaticAI gateway consumer
+// ============================================================================
+
+const gatewayKeyCmd = program
+  .command("gateway-key")
+  .description("Each Hermes desk's own AutomaticAI gateway key: status, create (what every hire runs), set, rotate");
+
+async function gatewayKeyOutput<T extends { ok: boolean }>(action: () => T, json: boolean, format: (result: T) => string): Promise<void> {
+  guardBrokenPipe();
+  let result: T;
+  try { result = action(); }
+  catch (error) { result = { ok: false, error: (error as Error).message } as unknown as T; }
+  const failed = result as unknown as { error?: string; rows?: unknown; members?: unknown };
+  await writeStdout(json ? `${JSON.stringify(result, null, 2)}\n`
+    : failed.rows || failed.members ? format(result) : `✗ ${failed.error ?? "failed"}\n`);
+  await exitAfterFlush(result.ok ? 0 : 1);
+}
+
+gatewayKeyCmd
+  .command("status")
+  .argument("[desks...]", "Profile names or registry ids (default every desk)")
+  .description("Read-only: the gateway consumer each desk runs on (own | shared | none | unreadable). No secret is read. Exits 1 while any desk lacks its own key")
+  .option("--json", "Output machine-parseable JSON")
+  .action(async (desks: string[], options) => {
+    await gatewayKeyOutput(() => gatewayKeyStatus(desks), options.json, formatGatewayKeyStatus);
+  });
+
+gatewayKeyCmd
+  .command("create")
+  .argument("[desks...]", "Profile names or registry ids")
+  .description("Mint (or confirm) each desk's own consumer hermes-<profile>, map it into its delta and re-render (flume hire runs this). Moves a desk off the shared consumer; refuses any other mapping. Preview unless --apply")
+  .option("--shared", "Every desk running on the shared consumer or on none")
+  .option("--group <group>", "Gateway owner group", "aai-personal")
+  .option("--apply", "Mint, map and render (default is a preview)")
+  .option("--restart", "Restart the host gateway once afterwards (hermes-gateway-restart) so the desks run their new key now")
+  .option("--json", "Output machine-parseable JSON")
+  .action(async (desks: string[], options) => {
+    await gatewayKeyOutput(() => {
+      const profiles = [...new Set([...desks.map((desk) => resolveDeskProfile(desk)), ...(options.shared ? desksWithoutOwnKey() : [])])];
+      if (!profiles.length) {
+        if (options.shared) return { ok: true, mode: "ensure", apply: Boolean(options.apply), members: [], restart: { state: "not-needed", command: "" } } as GatewayKeyResult;
+        throw new Error("name at least one desk, or --shared");
+      }
+      return ensureGatewayKey(profiles, { apply: Boolean(options.apply), group: options.group, restart: Boolean(options.restart) });
+    }, options.json, formatGatewayKeyResult);
+  });
+
+gatewayKeyCmd
+  .command("set")
+  .argument("<desk>", "Profile name or registry id")
+  .description("Map an EXISTING consumer's vault reference into the desk, replacing what it maps. Nothing is minted; the reference must read back. Preview unless --apply")
+  .requiredOption("--consumer <name>", "The consumer to map (never the shared `hermes`)")
+  .option("--group <group>", "Gateway owner group", "aai-personal")
+  .option("--apply", "Map and render (default is a preview)")
+  .option("--restart", "Restart the host gateway afterwards so the desk runs the key now")
+  .option("--json", "Output machine-parseable JSON")
+  .action(async (desk: string, options) => {
+    await gatewayKeyOutput(() => setGatewayKey(resolveDeskProfile(desk), options.consumer, { apply: Boolean(options.apply), group: options.group, restart: Boolean(options.restart) }), options.json, formatGatewayKeyResult);
+  });
+
+gatewayKeyCmd
+  .command("rotate")
+  .argument("<desks...>", "Profile names or registry ids")
+  .description("Rotate each desk's own consumer: a new key is saved, then the old one is revoked, then the host gateway restarts once. Never rotates the shared consumer. Preview unless --apply")
+  .option("--group <group>", "Gateway owner group", "aai-personal")
+  .option("--apply", "Rotate (default is a preview)")
+  .option("--no-restart", "Do not restart the host gateway (the desks fail with the revoked key until it restarts)")
+  .option("--json", "Output machine-parseable JSON")
+  .action(async (desks: string[], options) => {
+    await gatewayKeyOutput(() => rotateGatewayKey([...new Set(desks.map((desk) => resolveDeskProfile(desk)))], { apply: Boolean(options.apply), group: options.group, restart: options.restart !== false }), options.json, formatGatewayKeyResult);
   });
 
 // ============================================================================

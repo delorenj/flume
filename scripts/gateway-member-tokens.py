@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
 """Provision deterministic employee gateway consumers through the gateway authority.
 
-Dry-run by default. --apply --render confirms/mints the gateway-owned Hermes
-preset and projects only its vault reference. Conflicts refuse before minting.
-No service activation, token rotation or fleet-base changes. A running process
-is not proof it adopted a newly rendered credential.
+The engine behind `flume gateway-key` (create | set | rotate); `flume hire`, `flume onboard`,
+`flume rehire` and specialist hires call it through that command's module. Dry-run by default.
+
+--mode ensure (default): --apply --render confirms/mints the gateway-owned Hermes preset for the
+  desk's own consumer (hermes-<profile>) and projects only its vault reference. A delta that maps
+  the fleet's SHARED consumer (`hermes`) is moved onto the desk's own; any other mapping refuses
+  before minting (conflicting-reference).
+--mode set --consumer NAME: map an existing consumer's vault reference into the desk, replacing
+  whatever the delta maps. Nothing is minted; the vault reference must read back.
+--mode rotate: rotate the consumer the desk's delta maps (gateway-tokens.py rotate: a new key is
+  saved, then the old one is revoked). The shared consumer is never rotated from a desk.
+
+No service activation or fleet-base changes. A running process is not proof it adopted a newly
+rendered credential: the host gateway resolves the key when it (re)starts.
 """
 from __future__ import annotations
 
@@ -35,6 +45,11 @@ RENDERER = ROOT / "templates/hermes-agent/scripts/hermes-profile-config.py"
 ENV_NAME = "AUTOMATICAI_GATEWAY_KEY"
 TOKENS_ITEM = "op://DeLoSecrets/yeurk5dpqkaarspvsn3cjtmkki"
 MAX_CONSUMER = 26
+# The fleet base's consumer: every desk that maps no key of its own runs on it.
+SHARED_CONSUMER = "hermes"
+SHARED_REF = TOKENS_ITEM + "/" + SHARED_CONSUMER
+CONSUMER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")
+MODES = ("ensure", "set", "rotate")
 
 
 class ProvisionError(RuntimeError):
@@ -42,12 +57,15 @@ class ProvisionError(RuntimeError):
 
 
 def consumer_name(profile: str) -> str:
-    name = f"hermes-{profile}"
+    # A profile may hold dots; a consumer may not. The digest is of the profile as named, so two profiles that
+    # differ only there still differ in a shortened name; an exact clash is refused by other_holders().
+    base = profile.replace(".", "-")
+    name = f"hermes-{base}"
     if len(name) <= MAX_CONSUMER:
         return name
     digest = hashlib.sha1(profile.encode()).hexdigest()[:4]
     keep = MAX_CONSUMER - len("hermes-") - 1 - len(digest)
-    return f"hermes-{profile[:keep].rstrip('-_')}-{digest}"
+    return f"hermes-{base[:keep].rstrip('-_')}-{digest}"
 
 
 def load_module(name, source):
@@ -86,11 +104,43 @@ def mapping(text):
     return value
 
 
-def candidate(text, ref):
+def mapped_reference(text):
+    """The reference the delta maps for the gateway key, or None."""
+    node = mapping(text)
+    for key in ["secrets", "onepassword", "env"]:
+        node = node.get(key) if isinstance(node, dict) else None
+    value = node.get(ENV_NAME) if isinstance(node, dict) else None
+    return value if isinstance(value, str) else None
+
+
+def replace_reference(text, ref):
+    """Swap the mapped reference's scalar in place: comments, quoting of other keys and layout stay."""
+    syntax = yaml.compose(text)
+    for key in ["secrets", "onepassword", "env", ENV_NAME]:
+        if not isinstance(syntax, yaml.MappingNode):
+            raise ProvisionError("unsupported-delta-layout")
+        entry = next(((k, v) for k, v in syntax.value if k.value == key), None)
+        if entry is None:
+            raise ProvisionError("unsupported-delta-layout")
+        syntax = entry[1]
+    if not isinstance(syntax, yaml.ScalarNode) or syntax.start_mark.line != syntax.end_mark.line:
+        raise ProvisionError("unsupported-delta-layout")
+    start, end = syntax.start_mark.index, syntax.end_mark.index
+    result = text[:start] + ref + text[end:]
+    expected = mapping(text)
+    expected["secrets"]["onepassword"]["env"][ENV_NAME] = ref
+    if mapping(result) != expected:
+        raise ProvisionError("delta-semantic-check-failed")
+    return result
+
+
+def candidate(text, ref, replace=()):
     """Insert one leaf without reserializing comments or unrelated settings.
 
     Unsupported flow/alias structures refuse, rather than rewriting operator
     formatting or guessing. Every insert is checked against the parsed tree.
+    An existing different reference refuses unless `replace` admits it: True
+    for any reference, else a collection of the references that may be moved.
     """
     before = mapping(text)
     node = before
@@ -103,9 +153,12 @@ def candidate(text, ref):
         node = node[key]
     else:
         if ENV_NAME in node:
-            if node[ENV_NAME] != ref:
-                raise ProvisionError("conflicting-reference")
-            return text, "present"
+            if node[ENV_NAME] == ref:
+                return text, "present"
+            if replace is True or node[ENV_NAME] in replace:
+                result = replace_reference(text, ref)
+                return result if result.endswith("\n") else result + "\n", "replaced"
+            raise ProvisionError("conflicting-reference")
     expected = copy.deepcopy(before)
     cursor = expected
     for key in path[:-1]:
@@ -184,14 +237,49 @@ def real_file(path):
         raise ProvisionError("unsafe-config-file")
 
 
-def provision(profile, renderer, batch, *, apply, render, group, gateway_bin):
-    ref = TOKENS_ITEM + "/" + consumer_name(profile)
-    result = {"profile": profile, "consumer": consumer_name(profile), "reference": ref,
+def other_holders(ref, profile):
+    """Every other desk (or the fleet base) that maps or runs `ref`: a consumer is one desk's alone."""
+    holders = []
+    base = HERMES / "config.yaml"
+    with contextlib.suppress(Exception):
+        if mapped_reference(base.read_text()) == ref:
+            holders.append("(fleet base)")
+    for other in sorted((HERMES / "profiles").iterdir()) if (HERMES / "profiles").is_dir() else []:
+        if other.name == profile or other.is_symlink() or not other.is_dir():
+            continue
+        for name in ("config.delta.yaml", "config.yaml"):
+            with contextlib.suppress(Exception):
+                if mapped_reference((other / name).read_text()) == ref:
+                    holders.append(other.name)
+                    break
+    return holders
+
+
+def vault_readback(ref):
+    read = subprocess.run(["op", "read", ref], capture_output=True, text=True, timeout=20,
+                          env={**os.environ, "OP_CACHE": "off"})
+    ok = not read.returncode and len(read.stdout.strip()) >= 20
+    del read
+    if not ok:
+        raise ProvisionError("vault-readback-failed")
+
+
+def provision(profile, renderer, batch, *, apply, render, group, gateway_bin, mode="ensure", consumer=None, rotate=None):
+    if mode == "set":
+        consumer = consumer or ""
+    elif mode == "ensure":
+        consumer = consumer_name(profile)
+    ref = TOKENS_ITEM + "/" + consumer if consumer else None
+    result = {"profile": profile, "mode": mode, "consumer": consumer, "reference": ref,
               "token": "not-attempted", "delta": "not-attempted", "render": "not-attempted", "ok": False}
     stage = "preflight"
     try:
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}", profile) or profile in {"default", ".", ".."}:
             raise ProvisionError("invalid-profile")
+        if mode == "set" and (not CONSUMER_PATTERN.fullmatch(consumer)):
+            raise ProvisionError("invalid-consumer")
+        if mode == "set" and consumer == SHARED_CONSUMER:
+            raise ProvisionError("shared-consumer")
         pdir = HERMES / "profiles" / profile
         if pdir.is_symlink() or not pdir.is_dir():
             raise ProvisionError("unsafe-profile")
@@ -202,7 +290,25 @@ def provision(profile, renderer, batch, *, apply, render, group, gateway_bin):
             delta, generated = pdir / "config.delta.yaml", pdir / "config.yaml"
             real_file(delta)
             real_file(generated)
-            text, delta_state = candidate(delta.read_text(), ref)
+            if mode == "rotate":
+                mapped = mapped_reference(delta.read_text())
+                prefix = TOKENS_ITEM + "/"
+                if not mapped:
+                    raise ProvisionError("no-own-consumer")
+                if not mapped.startswith(prefix) or not CONSUMER_PATTERN.fullmatch(mapped[len(prefix):]):
+                    raise ProvisionError("foreign-reference")
+                consumer, ref = mapped[len(prefix):], mapped
+                if consumer == SHARED_CONSUMER:
+                    raise ProvisionError("shared-consumer")
+                result.update(consumer=consumer, reference=ref)
+                if other_holders(ref, profile):
+                    # Rotating revokes the old key for every holder, not just this desk.
+                    raise ProvisionError("consumer-shared")
+                text, delta_state = delta.read_text(), "present"
+            else:
+                if other_holders(ref, profile):
+                    raise ProvisionError("consumer-taken")
+                text, delta_state = candidate(delta.read_text(), ref, replace=True if mode == "set" else {SHARED_REF})
             renderer.PROFILE_LOCK.test_snapshot_barrier("member-token")
             result["delta"] = "planned-" + delta_state
             if not apply:
@@ -210,19 +316,28 @@ def provision(profile, renderer, batch, *, apply, render, group, gateway_bin):
                 return result
             stage = "token"
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-                code, output = batch(result["consumer"], group, gateway_bin)
-                if code:
-                    raise ProvisionError("gateway-mint-or-confirm-failed")
-                if ref not in output:
-                    raise ProvisionError("gateway-reference-mismatch")
-                read = subprocess.run(["op", "read", ref], capture_output=True, text=True, timeout=20,
-                                      env={**os.environ, "OP_CACHE": "off"})
-                if read.returncode or len(read.stdout.strip()) < 20:
-                    raise ProvisionError("vault-readback-failed")
-                del read
-            result["token"] = "confirmed" if "existing token" in output else "minted"
+                if mode == "ensure":
+                    code, output = batch(consumer, group, gateway_bin)
+                    if code:
+                        raise ProvisionError("gateway-mint-or-confirm-failed")
+                    if ref not in output:
+                        raise ProvisionError("gateway-reference-mismatch")
+                    token_state = "confirmed" if "existing token" in output else "minted"
+                elif mode == "rotate":
+                    # From here the old key may already be revoked: whatever follows, the caller must restart.
+                    result["rotation_invoked"] = True
+                    code, output = rotate(consumer, group, gateway_bin)
+                    if code:
+                        raise ProvisionError("gateway-rotate-failed")
+                    result["token"] = token_state = "rotated"
+                    if ref not in output:
+                        raise ProvisionError("gateway-reference-mismatch")
+                else:
+                    token_state = "existing"
+                vault_readback(ref)
+            result["token"] = token_state
             stage = "delta"
-            if delta_state == "added":
+            if delta_state in {"added", "replaced"}:
                 atomic_text(delta, text)
             result["delta"] = delta_state
             stage = "render"
@@ -255,6 +370,8 @@ def main():
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--render", action="store_true")
     ap.add_argument("--members", required=True, help="comma-separated resolved profiles; no implicit broad backfill")
+    ap.add_argument("--mode", choices=MODES, default="ensure")
+    ap.add_argument("--consumer", help="--mode set: the existing consumer to map")
     ap.add_argument("--group", default="aai-personal", help="gateway owner group (explicit; default aai-personal)")
     ap.add_argument("--gateway-bin", default=str(TOKENS_CLI), help=argparse.SUPPRESS)
     ap.add_argument("--json", action="store_true")
@@ -284,10 +401,20 @@ def main():
                 if call("scope").returncode == 0:
                     response = call("mint")
             return response.returncode, response.stdout
+        def rotate(consumer, group, gateway_bin):
+            # No --models: the rotated token keeps the scope it holds. --days -1 keeps the member key unexpiring, as minted.
+            response = subprocess.run(["python3", str(gateway_bin), "rotate", consumer, "--group", group, "--days", "-1"],
+                                      capture_output=True, text=True, timeout=args.deadline, env={**os.environ, "OP_CACHE": "off"})
+            return response.returncode, response.stdout
+        if args.mode == "set" and not args.consumer:
+            ap.error("--mode set needs --consumer")
+        if args.mode != "set" and args.consumer:
+            ap.error("--consumer applies to --mode set")
         for profile in dict.fromkeys(args.members.split(",")):
             results.append(provision(profile, renderer, mint, apply=args.apply, render=args.render,
-                                     group=args.group, gateway_bin=Path(args.gateway_bin)))
-        envelope = {"ok": all(r["ok"] for r in results), "members": results, "apply": args.apply}
+                                     group=args.group, gateway_bin=Path(args.gateway_bin),
+                                     mode=args.mode, consumer=args.consumer, rotate=rotate))
+        envelope = {"ok": all(r["ok"] for r in results), "members": results, "apply": args.apply, "mode": args.mode}
     except (Exception, SystemExit):
         envelope = {"ok": False, "members": results, "error": "provisioning-authority-or-deadline-failed"}
     finally:

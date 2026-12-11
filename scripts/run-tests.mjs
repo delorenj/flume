@@ -118,6 +118,7 @@ const SUITES = [
   "tests/retire-regressions.mjs",
   "tests/offboard-regressions.mjs",
   "tests/rehire-regressions.mjs",
+  "tests/gateway-key-regressions.mjs",
   "tests/macos-portability-regressions.mjs",
   "tests/host-overlay-regressions.mjs",
 ];
@@ -218,6 +219,9 @@ const HERMETIC_ENV = {
   // otherwise falls back to the host's real gateway-tokens.py. A suite that hires points this at its own fixture CLI (with a
   // fixture `op`); one that forgets fails closed with `gateway-mint-or-confirm-failed` instead of minting a real token.
   FLUME_GATEWAY_TOKENS_BIN: join(root, "scripts", "no-such-gateway-tokens.py"),
+  // No live host gateway: `flume gateway-key` restarts it through hermes-gateway-restart. A suite that tests the restart
+  // points this at its own fake; one that forgets fails the restart instead of cutting every agent's turn.
+  FLUME_GATEWAY_RESTART_BIN: join(root, "scripts", "no-such-gateway-restart"),
 };
 
 const results = [];

@@ -995,7 +995,7 @@ export function gatewayConsumerOf(census: IdentityCensus, target: IdentityDefini
 function gatewayRefusals(desk: GatewayDesk): IdentityBlocker[] {
   const out: IdentityBlocker[] = [];
   if (desk.shared) out.push({ code: "shared-consumer", detail: `the desk runs on ${desk.consumer ? `consumer ${desk.consumer}` : `reference ${desk.ref}`}${desk.source ? ` (from its ${desk.source === "base" ? "fleet base" : desk.source} config)` : ""}, which is shared with the fleet base or another desk; revoking it would cut them off too. Mint this employee a dedicated token first (FLUME-39), or name only the other adapters (--revoke cloudflare_access --revoke github)` });
-  if (desk.drift) out.push({ code: "gateway-ref-drift", detail: desk.drift.unreadable ? "the desk's generated config.yaml cannot be read, so the gateway key it runs is unknown; repair and re-render it first" : `the desk's generated config.yaml runs ${desk.ref ?? "no gateway reference"}, but a render of its ${desk.drift.source === "delta" ? "config.delta.yaml" : desk.drift.source === "base" ? "fleet base" : "delta and the fleet base"} would run ${desk.drift.ref ?? "none"}; re-render the desk (gateway-member-tokens.py --render, or flume onboard) and restart its gateway so the key revoked is the key it runs` });
+  if (desk.drift) out.push({ code: "gateway-ref-drift", detail: desk.drift.unreadable ? "the desk's generated config.yaml cannot be read, so the gateway key it runs is unknown; repair and re-render it first" : `the desk's generated config.yaml runs ${desk.ref ?? "no gateway reference"}, but a render of its ${desk.drift.source === "delta" ? "config.delta.yaml" : desk.drift.source === "base" ? "fleet base" : "delta and the fleet base"} would run ${desk.drift.ref ?? "none"}; re-render the desk (flume gateway-key create <profile> --apply, or flume onboard) and restart its gateway so the key revoked is the key it runs` });
   return out;
 }
 
@@ -1041,8 +1041,8 @@ export const gatewayAdapter: LifecycleAdapter = {
       const consumer = desk.consumer!;
       const row = { ...base, ref: desk.ref, ...(desk.source ? { ref_source: desk.source } : {}), id: consumer, consumer, ...sharedFields };
       const retireCommand = desk.shared
-        ? `shared consumer${desk.source === "base" ? " inherited from the fleet base" : ""}: FLUME-39 mints this employee a dedicated token (gateway-tokens.py mint) and the desk maps it; until then this desk can use the shared key and no lifecycle may revoke it`
-        : desk.drift ? `re-render the desk first (gateway-member-tokens.py --render, or flume onboard); then flume identity retire ${ctx.employee} --revoke gateway --apply runs gateway-tokens.py revoke for the key it runs`
+        ? `shared consumer${desk.source === "base" ? " inherited from the fleet base" : ""}: flume gateway-key create <profile> --apply mints this employee a dedicated token and maps it; until then this desk can use the shared key and no lifecycle may revoke it`
+        : desk.drift ? `re-render the desk first (flume gateway-key create <profile> --apply, or flume onboard); then flume identity retire ${ctx.employee} --revoke gateway --apply runs gateway-tokens.py revoke for the key it runs`
           : `flume identity retire ${ctx.employee} --revoke gateway --apply runs gateway-tokens.py revoke ${consumer}`;
       const status = gatewayStatus(ctx.env, consumer);
       if (!status.ok) rows.push({ ...row, status: "unresolved", provider_code: status.code, next_action: `flume identity credentials ${ctx.employee}` });
@@ -1073,7 +1073,7 @@ export const gatewayAdapter: LifecycleAdapter = {
       }
       rows.push({ ...base, kind: "gateway-ref-drift", ...(drift.ref ? { ref: drift.ref } : {}), ...(drift.consumer ? { id: drift.consumer, consumer: drift.consumer } : {}), ...(drift.source ? { ref_source: drift.source } : {}),
         status: "unverified", provider_code: "gateway-ref-drift", detail: gatewayRefusals({ ...desk, shared: false })[0]!.detail,
-        next_action: `re-render the desk (gateway-member-tokens.py --render, or flume onboard), restart its gateway, then flume identity credentials ${ctx.employee}; until then --revoke gateway is refused (gateway-ref-drift)` });
+        next_action: `re-render the desk (flume gateway-key create <profile> --apply, or flume onboard), restart its gateway, then flume identity credentials ${ctx.employee}; until then --revoke gateway is refused (gateway-ref-drift)` });
     }
     return rows;
   },

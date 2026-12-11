@@ -19,7 +19,7 @@
  *                 active LAST). What cannot be reversed (a deleted Access token, a revoked gateway token) is listed.
  *                 An identity retired BEFORE this offboard is never lifted: that was its own decision.
  *   5. gateway    the desk's own FLUME-39 member key, when the retire revoked it, is minted again through the maintained
- *                 authority (`gateway-member-tokens.py --render --apply`, the same call hire makes). Without it the desk
+ *                 authority (`flume gateway-key create --apply`, the same call hire makes). Without it the desk
  *                 cannot reach a model.
  *   6. commit     a path-scoped commit of the role directory in its repository, then a push.
  *   7. schedules  the Candybars THIS offboard archived are unarchived (and resumed if they were scheduling). One archived
@@ -359,17 +359,30 @@ export async function rehireEmployee(employeeId: string, options: RehireOptions 
   const deltaRef = readRef(join(apply ? desk : (existsSync(desk) ? desk : deskArchive), "config.delta.yaml"));
   const consumer = deltaRef.exists ? consumerOf(deltaRef.ref) : undefined;
   const revoked = subject && consumer ? readLifecycleState().steps[subject]?.[`gateway:token-revoke:${consumer}`] : undefined;
-  if (!consumer) step({ step: "gateway", action: "skipped", detail: "the desk maps no FLUME-39 member key of its own (it runs the fleet key, or none)" });
+  if (!consumer) {
+    // A desk that ran the shared fleet key comes back with a key of its own, as every hire does.
+    if (staysRetired) step({ step: "gateway", action: "skipped", detail: "the desk maps no member key of its own, and the identity stays retired" });
+    else if (!apply) step({ step: "gateway", action: "would", detail: "give the desk its own member key (it ran the shared fleet key) through flume gateway-key create --apply" });
+    else if (!deskBack || !identityOk) step({ step: "gateway", action: "skipped", detail: `no member key created: ${!deskBack ? "the desk is not back" : "the identity is not back"}`, command: `flume gateway-key create ${profile} --apply` });
+    else {
+      try {
+        const minted = provisionMemberCredential(profile);
+        step({ step: "gateway", action: "done", detail: `own member key ${minted.consumer} (it ran the shared fleet key): token ${minted.token}, delta ${minted.delta}, render ${minted.render}` });
+      } catch (error) {
+        step({ step: "gateway", action: "failed", detail: firstLine(error), command: `flume gateway-key create ${profile} --apply` });
+      }
+    }
+  }
   else if (staysRetired) step({ step: "gateway", action: "skipped", detail: `member key ${consumer} stays revoked: the identity was retired before this offboard and stays retired` });
   else if (!revoked || !["done", "converged"].includes(revoked.status)) step({ step: "gateway", action: "skipped", detail: `member key ${consumer} was never revoked; the desk keeps it` });
-  else if (!apply) step({ step: "gateway", action: "would", detail: `mint member key ${consumer} again (revoked by operation ${revoked.operation_id}) through gateway-member-tokens.py --render --apply` });
+  else if (!apply) step({ step: "gateway", action: "would", detail: `mint member key ${consumer} again (revoked by operation ${revoked.operation_id}) through flume gateway-key create --apply` });
   else if (!deskBack || !identityOk) step({ step: "gateway", action: "skipped", detail: `not minted: ${!deskBack ? "the desk is not back" : "the identity is not back"}`, command: `flume rehire ${employeeId} --apply` });
   else {
     try {
       const minted = provisionMemberCredential(profile);
       step({ step: "gateway", action: "done", detail: `member key ${minted.consumer}: token ${minted.token}, delta ${minted.delta}, render ${minted.render}` });
     } catch (error) {
-      step({ step: "gateway", action: "failed", detail: firstLine(error), command: `python3 ~/code/33GOD/flume/scripts/gateway-member-tokens.py --members ${profile} --render --apply` });
+      step({ step: "gateway", action: "failed", detail: firstLine(error), command: `flume gateway-key create ${profile} --apply` });
     }
   }
 

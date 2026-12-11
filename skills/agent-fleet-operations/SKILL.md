@@ -45,6 +45,11 @@ mechanical mapping is exact:
 - `flume launch enable` — `--dry-run`, `--schedule <SCHEDULE>`, `--timezone <TIMEZONE>`, `--json`
 - `flume launch disable` — `--dry-run`, `--json`
 - `flume launch employee` — `--cwd <CWD>`
+- `flume reconcile`
+- `flume reconcile status` — `--json`
+- `flume reconcile authority` — `--json`
+- `flume reconcile route` — `--labels <LABELS>`, `--json`
+- `flume reconcile observe` — `--offset <OFFSET>`, `--json`
 - `flume mode`
 - `flume mode status` — `--json`
 - `flume mode enable` — `--dry-run`, `--schedule <SCHEDULE>`, `--timezone <TIMEZONE>`, `--json`
@@ -90,6 +95,11 @@ mechanical mapping is exact:
 - `flume channel online` — `--platform <PLATFORM>`, `--credential-ref <CREDENTIAL_REF>`, `--app-token-ref <APP_TOKEN_REF>`, `--apply`, `--no-reload`, `--json`
 - `flume channel list` — `--employee <EMPLOYEE>`, `--all`, `--json`
 - `flume channel verify` — `--platform <PLATFORM>`, `--park-rejected`, `--reason <REASON>`, `--apply`, `--no-reload`, `--json`
+- `flume gateway-key`
+- `flume gateway-key status` — `--json`
+- `flume gateway-key create` — `--shared`, `--group <GROUP>`, `--apply`, `--restart`, `--json`
+- `flume gateway-key set` — `--consumer <CONSUMER>`, `--group <GROUP>`, `--apply`, `--restart`, `--json`
+- `flume gateway-key rotate` — `--group <GROUP>`, `--apply`, `--no-restart`, `--json`
 - `flume handbook`
 - `flume handbook validate` — `--contract <CONTRACT>`, `--json`
 - `flume handbook bootstrap` — `--force`, `--dry-run`
@@ -792,13 +802,22 @@ as a turn on the `bloodbank` platform. The toolsets that turn gets come from
     route default applies (`kimi-2.8` = `max`, which spent a whole 600-token budget
     thinking). `extra_body` on the provider entry is merged into every request and does
     arrive. It applies to any agent using that provider.
-  - **One token per fleet member, with a fleet fallback.** The base maps
-    `secrets.onepassword.env.AUTOMATICAI_GATEWAY_KEY` to the FLEET token
-    (`hermes-fleet-workers`). A member overrides that one line in its
-    `config.delta.yaml` with its own `op://.../hermes-<profile>` for per-member tracking;
-    a desk without one inherits the fleet token. `scripts/gateway-member-tokens.py`
-    mints the tokens and writes those lines (`--apply --render`; dry run by default; it
-    verifies its own delta edits and never restarts anything).
+  - **One gateway key per desk: `flume gateway-key`.** The base maps
+    `secrets.onepassword.env.AUTOMATICAI_GATEWAY_KEY` to the SHARED consumer `hermes`; a
+    desk that maps nothing inherits it, and the gateway then cannot tell its spend from
+    any other desk's (consumer budgets, the ledger, revocation). Every desk owns
+    `op://.../hermes-<profile>` in its `config.delta.yaml` instead:
+    - `flume gateway-key status [desk...]`: which consumer each desk runs (own | shared |
+      none | unreadable); exits 1 while any desk lacks its own key.
+    - `flume gateway-key create <desk...> | --shared [--apply] [--restart]`: mint or
+      confirm `hermes-<profile>`, map it, re-render. A desk on the shared consumer is
+      moved; any other mapping refuses. `flume hire`, `flume onboard`, `flume rehire` and
+      specialist hires run exactly this, so a new employee has its own key by default.
+    - `flume gateway-key set <desk> --consumer <name> [--apply]`: map an existing consumer.
+    - `flume gateway-key rotate <desk...> [--apply] [--no-restart]`: new key saved, old one
+      revoked, host gateway restarted once (the old key stops working at once).
+    Preview unless `--apply`. The engine is `scripts/gateway-member-tokens.py` (profile
+    lock, leaf-only delta edit, render, vault read-back); call it through flume.
   - **Restart to pick up a new key.** Secrets are applied at process start (`DeLoSecrets:
     applied N secrets` in `logs/gateway.systemd.log`; `/proc/<pid>/environ` will not
     show it). The host gateway hydrates each profile's secrets once per process, for

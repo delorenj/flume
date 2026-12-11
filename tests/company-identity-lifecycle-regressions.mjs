@@ -1175,7 +1175,7 @@ try {
     assert.equal(retired.ok, true, JSON.stringify(retired.steps));
     const skip = stepOf(retired, "gateway:token-revoke:fleet");
     assert.deepEqual([skip.outcome, skip.provider_code], ["skipped", "shared-consumer"]);
-    assert.match(skip.detail, /gateway-member-tokens\.py --render/u, "the skipped step does not name the drift");
+    assert.match(skip.detail, /flume gateway-key create <profile> --apply/u, "the skipped step does not name the drift");
     assert.equal(w.gw.revokes().length, 0);
     assert.deepEqual([w.gw.read().consumers.fleet.length, w.gw.read().consumers.ada.length], [1, 1]);
     assert.equal(retired.credentials.some((r) => r.provider === "gateway" && r.status === "revoked"), false, "a drifted desk produced a revoked gateway row");

@@ -101,6 +101,30 @@ cmd launch subcommand_required=#true help="Project mode for a repo's PM (status 
 		arg "[hermesArgs]…" help="Hermes CLI arguments following --" required=#false var=#true
 	}
 }
+cmd reconcile subcommand_required=#true help="Read-only owning-PM discovery and Pilot protected-proposal refusal; never installs or writes" {
+	cmd status {
+		flag --json
+		arg "[repo]" required=#false
+	}
+	cmd authority {
+		flag --json
+		arg "[repo]" required=#false
+	}
+	cmd route {
+		flag --labels help="Observed label names; not permission to mutate" required=#true {
+			arg <LABELS>
+		}
+		flag --json
+		arg "[repo]" required=#false
+	}
+	cmd observe {
+		flag --offset help="Bounded detail window" default="0" {
+			arg <OFFSET>
+		}
+		flag --json
+		arg "[repo]" required=#false
+	}
+}
 cmd mode subcommand_required=#true help="Project mode for a repo's PM (develop | launch | polish; docs/project-modes.md): status | enable | disable" {
 	cmd status help="The declared mode, PM desk, pass wiring, Candybar state and (in polish mode) the polish metrics" {
 		flag --json help="Output machine-parseable JSON"
@@ -287,7 +311,7 @@ cmd identity subcommand_required=#true help="Company identity: one subject and a
 		flag --apply help="Write the new reference (default is a preview)"
 		flag --json help="Output machine-parseable JSON"
 		arg <employee> help="Registry id, unhired specialist, or person name"
-		arg <provider> help="cloudflare_access | github | plane (gateway rotation is FLUME-39)"
+		arg <provider> help="cloudflare_access | github | plane (gateway rotation is `flume gateway-key rotate`)"
 	}
 	cmd continuity help="FLUME-53: is history still pointing at the same person? Compares subject, handle, email, principal, native actor and mailbox prefix with the recorded baseline; rotation and a post move are reported, not broken" {
 		flag --record help="Record the baseline (preview unless --apply)"
@@ -509,6 +533,43 @@ cmd channel subcommand_required=#true help="An employee's chat channels: park on
 		flag --no-reload help="Do not touch the running gateway; the change is written but not picked up" negate=--reload
 		flag --json help="Output machine-parseable JSON"
 		arg "[employee]" help="Only this employee (registry id or profile name); default every employee" required=#false
+	}
+}
+cmd gateway-key subcommand_required=#true help="Each Hermes desk's own AutomaticAI gateway key: status, create (what every hire runs), set, rotate" {
+	cmd status help="Read-only: the gateway consumer each desk runs on (own | shared | none | unreadable). No secret is read. Exits 1 while any desk lacks its own key" {
+		flag --json help="Output machine-parseable JSON"
+		arg "[desks]…" help="Profile names or registry ids (default every desk)" required=#false var=#true
+	}
+	cmd create help="Mint (or confirm) each desk's own consumer hermes-<profile>, map it into its delta and re-render (flume hire runs this). Moves a desk off the shared consumer; refuses any other mapping. Preview unless --apply" {
+		flag --shared help="Every desk running on the shared consumer or on none"
+		flag --group help="Gateway owner group" default=aai-personal {
+			arg <GROUP>
+		}
+		flag --apply help="Mint, map and render (default is a preview)"
+		flag --restart help="Restart the host gateway once afterwards (hermes-gateway-restart) so the desks run their new key now"
+		flag --json help="Output machine-parseable JSON"
+		arg "[desks]…" help="Profile names or registry ids" required=#false var=#true
+	}
+	cmd set help="Map an EXISTING consumer's vault reference into the desk, replacing what it maps. Nothing is minted; the reference must read back. Preview unless --apply" {
+		flag --consumer help="The consumer to map (never the shared `hermes`)" required=#true {
+			arg <CONSUMER>
+		}
+		flag --group help="Gateway owner group" default=aai-personal {
+			arg <GROUP>
+		}
+		flag --apply help="Map and render (default is a preview)"
+		flag --restart help="Restart the host gateway afterwards so the desk runs the key now"
+		flag --json help="Output machine-parseable JSON"
+		arg <desk> help="Profile name or registry id"
+	}
+	cmd rotate help="Rotate each desk's own consumer: a new key is saved, then the old one is revoked, then the host gateway restarts once. Never rotates the shared consumer. Preview unless --apply" {
+		flag --group help="Gateway owner group" default=aai-personal {
+			arg <GROUP>
+		}
+		flag --apply help="Rotate (default is a preview)"
+		flag --no-restart help="Do not restart the host gateway (the desks fail with the revoked key until it restarts)" negate=--restart
+		flag --json help="Output machine-parseable JSON"
+		arg <desks>… help="Profile names or registry ids" var=#true
 	}
 }
 cmd handbook subcommand_required=#true help="Work with the employee handbook: authorities, classes, service model, retired modes" {

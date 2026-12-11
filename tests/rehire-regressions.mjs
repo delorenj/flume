@@ -358,7 +358,7 @@ await check("identity: the offboard's own tombstone is lifted (moved, recorded),
   assert.equal(cf.rules[0].enabled, true, "the routing rule retire disabled is enabled again");
   assert.equal(stepOf(body, "gateway")[0].action, "done");
   const minted = readFileSync(f.memberLog, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(minted, [["--members", "ada-pm", "--json", "--render", "--apply"]]);
+  assert.deepEqual(minted, [["--members", "ada-pm", "--json", "--render", "--mode", "ensure", "--apply", "--deadline", "600"]]);
   // The commit carries the definition's final status, not the retired one.
   assert.match(g(f.repo, "show", "HEAD:agents/hermes/director/role.yaml"), /status: "active"/u);
   // And the employee is an ordinary active employee again: it can be suspended like anyone.

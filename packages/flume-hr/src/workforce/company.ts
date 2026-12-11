@@ -691,7 +691,7 @@ const providerEvidence = (provider: string): "provider" | "fixture" =>
  * nothing else. The principal, instance, `native_actor_id` and attribution are the person's identity at that provider and are
  * unchanged; a `--principal` or `--instance` that differs is refused. The old key is NOT revoked here (Flume never holds a
  * provider's revocation for a key it did not mint): it is reported `manual-action-required`. The new reference is checked
- * for shape and for being held nowhere else; it is not read. Gateway rotation is `gateway-tokens.py rotate` (FLUME-39).
+ * for shape and for being held nowhere else; it is not read. Gateway rotation is `flume gateway-key rotate` (FLUME-39).
  * Preview unless `--apply`; an apply appends one `identity.rotate` ledger line.
  */
 export async function rotateEmployeeCredential(employee: string, provider: string, input: RotateInput, options: IdentityOptions = {}) {
@@ -700,7 +700,7 @@ export async function rotateEmployeeCredential(employee: string, provider: strin
     const target = resolveEmployee(census, employee);
     const blockers: IdentityBlocker[] = [];
     const problem = (code: string, detail: string) => blockers.push({ code, detail });
-    if (provider === "gateway") problem("rotation-owned-elsewhere", "the gateway token is minted and rotated by gateway-tokens.py (FLUME-39), not here");
+    if (provider === "gateway") problem("rotation-owned-elsewhere", "the gateway token is minted and rotated by `flume gateway-key rotate <profile> --apply`, not here");
     else if (!(ROTATABLE as readonly string[]).includes(provider)) problem("invalid-request", `rotate supports ${ROTATABLE.join(", ")}, not "${provider}"`);
     if (target.missing) problem("invalid-definition", `definition not found: ${target.path}`);
     else if (target.problem) problem("invalid-definition", target.problem);
