@@ -44,6 +44,8 @@ export interface GatewayKeyOutcome {
   render: string;
   ok: boolean;
   error?: string;
+  /** The token authority's own refusal reason, when it refused the mint or rotation. */
+  detail?: string;
   /** Rotate only: the authority was called, so the old key may be revoked whatever the outcome says. */
   rotation_invoked?: boolean;
 }
@@ -252,7 +254,7 @@ export function formatGatewayKeyStatus(status: GatewayKeyStatus): string {
 
 export function formatGatewayKeyResult(result: GatewayKeyResult): string {
   const verb = result.mode === "ensure" ? "create" : result.mode;
-  const lines = result.members.map((member) => `${member.ok ? "✓" : "✗"} ${member.profile}: consumer=${member.consumer ?? "-"} token=${member.token} delta=${member.delta} render=${member.render}${member.error ? ` error=${member.error}` : ""}`);
+  const lines = result.members.map((member) => `${member.ok ? "✓" : "✗"} ${member.profile}: consumer=${member.consumer ?? "-"} token=${member.token} delta=${member.delta} render=${member.render}${member.error ? ` error=${member.error}` : ""}${member.detail ? ` (${member.detail})` : ""}`);
   if (result.error) lines.push(`✗ ${result.error}`);
   if (!result.apply) lines.push(`preview only: rerun with --apply to ${verb}`);
   const restart = result.restart;

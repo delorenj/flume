@@ -135,6 +135,8 @@ print('hermes-test-person: existing token; op://DeLoSecrets/yeurk5dpqkaarspvsn3c
     cmd = [sys.executable, str(HELPER), "--members", "test-person", "--group", "aai-personal", "--apply", "--json"]
     failing = subprocess.run(cmd, env={**env, "SCOPE_FAILS": "1"}, capture_output=True, text=True, timeout=30)
     assert failing.returncode == 1 and json.loads(failing.stdout)["members"][0]["error"] == "gateway-mint-or-confirm-failed"
+    # The authority's own refusal reason reaches the operator, not just an opaque code.
+    assert json.loads(failing.stdout)["members"][0]["detail"] == "existing token differs, expired or untracked; use rotate"
     calls.unlink()
     proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=30)
     assert proc.returncode == 0, proc.stdout + proc.stderr

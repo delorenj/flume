@@ -264,6 +264,16 @@ def vault_readback(ref):
         raise ProvisionError("vault-readback-failed")
 
 
+def refused(result, output):
+    """Carry the token authority's own refusal (`token operation failed: <why>`) into the outcome, so an operator sees
+    WHY a mint or rotate was refused (a third-party name, a foreign group) instead of an opaque failure code. Only that
+    one diagnostic line is kept: the authority never prints a key on it, and nothing else of its output is copied."""
+    for line in reversed((output or "").splitlines()):
+        if line.startswith("token operation failed:"):
+            result["detail"] = line[len("token operation failed:"):].strip()[:500]
+            return
+
+
 def provision(profile, renderer, batch, *, apply, render, group, gateway_bin, mode="ensure", consumer=None, rotate=None):
     if mode == "set":
         consumer = consumer or ""
@@ -319,6 +329,7 @@ def provision(profile, renderer, batch, *, apply, render, group, gateway_bin, mo
                 if mode == "ensure":
                     code, output = batch(consumer, group, gateway_bin)
                     if code:
+                        refused(result, output)
                         raise ProvisionError("gateway-mint-or-confirm-failed")
                     if ref not in output:
                         raise ProvisionError("gateway-reference-mismatch")
@@ -328,6 +339,7 @@ def provision(profile, renderer, batch, *, apply, render, group, gateway_bin, mo
                     result["rotation_invoked"] = True
                     code, output = rotate(consumer, group, gateway_bin)
                     if code:
+                        refused(result, output)
                         raise ProvisionError("gateway-rotate-failed")
                     result["token"] = token_state = "rotated"
                     if ref not in output:
@@ -400,12 +412,12 @@ def main():
                 # so the employee keeps its key. Anything else still fails the mint below.
                 if call("scope").returncode == 0:
                     response = call("mint")
-            return response.returncode, response.stdout
+            return response.returncode, response.stdout if response.returncode == 0 else response.stdout + response.stderr
         def rotate(consumer, group, gateway_bin):
             # No --models: the rotated token keeps the scope it holds. --days -1 keeps the member key unexpiring, as minted.
             response = subprocess.run(["python3", str(gateway_bin), "rotate", consumer, "--group", group, "--days", "-1"],
                                       capture_output=True, text=True, timeout=args.deadline, env={**os.environ, "OP_CACHE": "off"})
-            return response.returncode, response.stdout
+            return response.returncode, response.stdout if response.returncode == 0 else response.stdout + response.stderr
         if args.mode == "set" and not args.consumer:
             ap.error("--mode set needs --consumer")
         if args.mode != "set" and args.consumer:
