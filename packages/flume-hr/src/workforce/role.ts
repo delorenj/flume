@@ -46,10 +46,11 @@ export async function skillsProblems(role:RoleDeclaration, employee:string, opti
  * Does this role hand work to workers (and so need delegation, terminal and file on unattended turns)?
  * PMs, EMs and every director: Jarad 2026-11-15, "a director needs root tools", after an MCP-only pin
  * left tolt-director unable to read its ticket. That holds for any director title (hr-director,
- * context-director, ...), not only the bare `director` role.
+ * context-director, director-of-communications, ...), not only the bare `director` role.
+ * Hire no longer narrows anyone else (2026-12-11); this only decides who is GUARANTEED the tools.
  */
 export function roleDelegatesWorkers(role: RoleDeclaration): boolean {
-  return ["pm", "em", "director"].includes(role.role) || role.role.endsWith("-director")
+  return ["pm", "em"].includes(role.role) || role.role.split("-").includes("director")
     || role.behavior?.delegate_all_code_changes === true;
 }
 export function readRoleDeclaration(root:string, role:string, post="", profile=post): RoleDeclaration {

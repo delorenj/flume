@@ -71,6 +71,9 @@ async function fixture(label,skills) {
     skills:{external_dirs:[join(home,'.agents/skills')]},platform_toolsets:{bloodbank:['delegation','terminal','file','skills','web']},
     // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
     terminal:{env_passthrough:['PLANE_API_KEY']},
+    // The rest of the hermes.fleet-config invariants (tests/helpers/fleet-base-config.mjs); this fixture exercises none of them.
+    tts:{provider:'vox',vox:{voice:'carlin'}},wake_word:{enabled:false,start_new_session:false},agent:{disabled_toolsets:[]},
+    vault:{onepassword:{enabled:false},bitwarden:{enabled:false}},
     timeouts:{tools:{concurrent_batch:1800,sequential_call:1800}},
     // A deliberately unusable reference: neither the test nor any child resolves it.
     secrets:{onepassword:{enabled:true,env:{AUTOMATICAI_GATEWAY_KEY:'op://fixture/gateway/credential'}}},
@@ -185,7 +188,8 @@ try {
     assert.equal(existsSync(join(f.desk,'.agents')),false);
     const generated=YAML.parse(readFileSync(join(f.desk,'config.yaml'),'utf8'));
     assert.deepEqual(generated.skills.external_dirs,[]);
-    assert.deepEqual(generated.platform_toolsets.bloodbank,['skills','web'],'contributor permissions use a scoped list patch');
+    assert.deepEqual(generated.platform_toolsets.bloodbank,['delegation','terminal','file','skills','web'],'a contributor inherits the fleet base Bloodbank tools: hire never narrows them (Jarad 2026-12-11)');
+    assert.equal(YAML.parse(readFileSync(join(f.desk,'config.delta.yaml'),'utf8'))?.['x-pjangler-merge']?.list_patches?.['platform_toolsets.bloodbank'],undefined,'hire writes no Bloodbank pin');
     const selection=join(f.desk,'.skillex-selection/.agents/skills.json');
     assert.deepEqual(JSON.parse(readFileSync(selection,'utf8')),manifest);
     const shown=f.show();
@@ -229,22 +233,21 @@ try {
       const trapInode=lstatSync(trap).ino;
       succeeded(onboard(f));
       delta=YAML.parse(readFileSync(deltaPath,'utf8'));
-      assert.deepEqual(delta['x-pjangler-merge'].list_patches['platform_toolsets.bloodbank'],{remove:['delegation','terminal','file']});
+      assert.equal(delta['x-pjangler-merge']?.list_patches?.['platform_toolsets.bloodbank'],undefined,'onboard never adds a Bloodbank pin');
       assert.deepEqual(delta['x-operator-note'],{keep:['unrelated','state']});
-      assert.equal(lstatSync(deltaPath).isSymbolicLink(),false);assert.equal(lstatSync(deltaPath).mode&0o777,0o600);
+      assert.equal(lstatSync(deltaPath).isSymbolicLink(),false);
       assert.equal(lstatSync(trap).ino,trapInode);assert.equal(readlinkSync(trap),victim);
       assert.equal(readFileSync(victim,'utf8'),'precious operator file\n');
-      assert.deepEqual(readdirSync(f.desk).filter(n=>n.startsWith('.config.delta.yaml.hire-')),['.config.delta.yaml.hire-tmp']);
-      pass('onboard uses an exclusive delta temporary; a pre-existing temp symlink and its target survive');
+      pass('onboard adds no Bloodbank pin; unrelated delta, a temp symlink and its target survive');
 
       modifiedBase.platform_toolsets.bloodbank=['delegation','terminal','file','skills','web'];
       const grownBase=YAML.stringify(modifiedBase);writeFileSync(basePath,grownBase);
       succeeded(onboard(f));
-      assert.deepEqual(YAML.parse(readFileSync(join(f.desk,'config.yaml'),'utf8')).platform_toolsets.bloodbank,['skills','web']);
+      assert.deepEqual(YAML.parse(readFileSync(join(f.desk,'config.yaml'),'utf8')).platform_toolsets.bloodbank,['delegation','terminal','file','skills','web']);
       assert.equal(readFileSync(basePath,'utf8'),grownBase);
       const stable=snapshot();succeeded(onboard(f));assert.deepEqual(snapshot(),stable);
       assert.equal(readFileSync(victim,'utf8'),'precious operator file\n');
-      pass('complete generated restriction survives later base growth and repeat onboarding');
+      pass('an unpinned contributor follows fleet base growth; repeat onboarding is stable');
 
       for(const kind of ['direct-list','list-patch']) {
         delta=YAML.parse(readFileSync(deltaPath,'utf8'));removeBloodbankPatch(delta);

@@ -463,7 +463,7 @@ const routable = (role, extra = {}) => ({ role, profile_name: undefined, bloodba
 }
 // Directors and engineering managers delegate like PMs (2026-11-15): carrying the
 // list is correct, and a director pinned to MCP only is the failure.
-for (const role of ["director", "em", "hr-director"]) {
+for (const role of ["director", "em", "hr-director", "director-of-communications"]) {
   const fleet = makeFleet({});
   addProfile(fleet, `full-${role}`, withBloodbank(PM_LIST));
   addProfile(fleet, `bare-${role}`, withBloodbank([]));
