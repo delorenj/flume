@@ -141,6 +141,13 @@ sessions; no terminal or person watching is required.
   leaves executable binding and enforcement incomplete: name the dependency, keep
   delivery unverified, and do not fabricate a checker, command, schema or receipt.
   Policy refinement can proceed independently; this text is not installed enforcement.
+- **That future gate never holds a ticket.** Until 33GOD-151 and PX-41 ship, the
+  completion gate is the one installed today: `px close` with its landing check
+  (the work's commits are on the remote default branch). Never put
+  `lifecycle:blocked`, a "blocked by 33GOD-151/PX-41" relation or a "completion
+  waits on the delivery contract" ruling on a ticket for that reason; when its own
+  acceptance criteria are met and its work has landed, close it. On 2026-12-12 the
+  owner found ten POOL tickets frozen in In Progress this way and ordered it fixed.
 - **Prove the configured remote target, not a default branch guess.** The owning
   repository's accepted native landing procedure selects the qualified remote
   repository and full target ref. A nickname such as `origin`, `origin/HEAD`, a
