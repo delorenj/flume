@@ -450,7 +450,6 @@ function writeProjectRegistry(path, slugs, confirmedAt = () => NOW_ISO) {
       name: slug,
       slug,
       repo_path: join(reposRoot, slug),
-      status: "active",
       ticket_provider: {
         type: "plane", workspace: "suite",
         identifier: slug.toUpperCase(), board_id: `board-${slug}`,
@@ -1858,7 +1857,7 @@ try {
           board_confirmed_at: NOW_ISO, identifier_fetched_at: NOW_ISO,
         };
         if (slug === "beta") mutate(provider);
-        document.projects[slug] = { name: slug, slug, repo_path: join(reposRoot, slug), status: "active", ticket_provider: provider };
+        document.projects[slug] = { name: slug, slug, repo_path: join(reposRoot, slug), ticket_provider: provider };
       }
       writeFileSync(projects, YAML.stringify(document), "utf8");
       const data = status(cli(["review", "--json", "--contract", cleanContract, "--project-registry", projects]));

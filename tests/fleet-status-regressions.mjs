@@ -334,7 +334,6 @@ function writeProjectRegistry(path, slugs) {
       name: slug,
       slug,
       repo_path: join(reposRoot, slug),
-      status: "active",
       ticket_provider: {
         type: "plane", workspace: "suite",
         identifier: slug.toUpperCase(), board_id: `board-${slug}`,

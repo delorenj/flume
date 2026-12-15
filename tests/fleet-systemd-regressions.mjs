@@ -317,7 +317,7 @@ function writeProjectRegistry(path, agents = AGENTS) {
   for (const agent of agents) {
     const slug = slugOf(agent.name);
     projects[slug] = {
-      name: slug, slug, repo_path: join(reposRoot, slug), status: "active",
+      name: slug, slug, repo_path: join(reposRoot, slug),
       ticket_provider: { type: "plane", workspace: "suite", identifier: slug.toUpperCase(), board_id: `board-${slug}` },
     };
   }

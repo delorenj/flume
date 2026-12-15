@@ -81,20 +81,6 @@ export function statusStyle(status: string): StatusStyle {
   return STATUS_STYLES[status] ?? { glyph: glyph.dot, color: dim, label: status };
 }
 
-/** Color a short project lifecycle status (planned/active/archived/…). */
-export function projectStatusColor(status: string): Colorize {
-  switch (status) {
-    case "active":
-      return green;
-    case "planned":
-      return yellow;
-    case "archived":
-      return gray;
-    default:
-      return cyan;
-  }
-}
-
 /** A section heading: colored marker + bold title. */
 export function heading(title: string, marker: string = glyph.chevron): string {
   return `${cyan(bold(marker))} ${bold(title)}`;

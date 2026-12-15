@@ -481,7 +481,7 @@ function writeProjectRegistry(path, slugs) {
   const projects = {};
   for (const slug of slugs) {
     projects[slug] = {
-      name: slug, slug, repo_path: join(reposRoot, slug), status: "active",
+      name: slug, slug, repo_path: join(reposRoot, slug),
       ticket_provider: { type: "plane", workspace: "suite", identifier: slug.toUpperCase(), board_id: `board-${slug}` },
     };
   }
