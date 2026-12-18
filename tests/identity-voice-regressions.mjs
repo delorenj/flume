@@ -166,6 +166,7 @@ await check("project-pm --cwd resolves the PM that owns the directory (deepest p
   assert.equal(status, 0, JSON.stringify(body));
   assert.equal(body.employee, "ivy-pm");
   assert.equal(body.project_dir, nested);
+  assert.deepEqual(body.project, { repo: "ivy", path: join(REPOS, "ivy-pm") });
   assert.equal(body.speaks.voice, "meg");
   const root = await flume(["project-pm", "--cwd", join(REPOS, "rhea-pm")]);
   assert.equal(root.status, 0, JSON.stringify(root.body));

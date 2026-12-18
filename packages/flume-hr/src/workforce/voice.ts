@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import YAML from "yaml";
+import { resolveAgentRegistryPath } from "../kernel/fleet-paths";
 import { resolveFlumeRoot } from "../kernel/paths";
 import { callerRunsProfile, cycleProfileViaSocket, deskDirOf, fleetBaseConfigPath, fleetHome, readGateway } from "./channel";
 import { deskProfileOf, identityCensus, resolveEmployee } from "./company";
@@ -49,8 +50,9 @@ export interface VoiceResult {
   ok: boolean;
   apply: boolean;
   employee: string;
-  /** Set when the employee was resolved from a directory (`project-pm`): the real path that PM owns. */
+  /** Set when the employee was resolved from a directory (`project-pm`): the real path asked about, and the PM's own project (registry `repo` and `project_path`). */
   project_dir?: string;
+  project?: { repo: string | null; path: string | null };
   profile: string | null;
   action: "show" | "assign" | "clone+assign" | "clear";
   speaks: Spoken & { source: "pinned" | "fleet default" | "none" };
@@ -181,6 +183,7 @@ export async function employeeVoice(employeeArg: string | undefined, options: Vo
   const blockers: VoiceResult["blockers"] = [];
   let employee = employeeArg ?? callerDesk();
   let projectDir: string | undefined;
+  let project: VoiceResult["project"];
   const action: VoiceResult["action"] = options.clear ? "clear" : options.clone ? "clone+assign" : options.assign ? "assign" : "show";
   const empty = (detail: string, profile: string | null = null): VoiceResult => ({
     ok: false, apply: Boolean(options.apply), employee: employee ?? "", ...(projectDir ? { project_dir: projectDir } : {}), profile, action,
@@ -196,6 +199,9 @@ export async function employeeVoice(employeeArg: string | undefined, options: Vo
     try {
       projectDir = realpathSync(resolve(options.cwd ?? process.cwd()));
       employee = projectOwnerOf(projectDir);
+      const row = (YAML.parse(readFileSync(resolveAgentRegistryPath(), "utf8")) ?? {}) as Record<string, any>;
+      const mine = (row.agents ?? row)[employee] ?? {};
+      project = { repo: typeof mine.repo === "string" ? mine.repo : null, path: typeof mine.project_path === "string" ? mine.project_path : null };
     } catch (error) {
       employee = PROJECT_PM;
       blockers.push({ code: "no-project-pm", detail: (error as Error).message });
@@ -226,7 +232,7 @@ export async function employeeVoice(employeeArg: string | undefined, options: Vo
   const pinned = pinnedOf(delta);
   const fleetDefault = spokenOf(base.tts).voice;
   const speaks = { ...spoken, source: (spoken.voice ? (pinned ? "pinned" : "fleet default") : "none") as VoiceResult["speaks"]["source"] };
-  const result: VoiceResult = { ok: true, apply: Boolean(options.apply), employee, ...(projectDir ? { project_dir: projectDir } : {}), profile, action, speaks, fleet_default: fleetDefault, changed: false, writes: [], blockers, detail: "" };
+  const result: VoiceResult = { ok: true, apply: Boolean(options.apply), employee, ...(projectDir ? { project_dir: projectDir, project } : {}), profile, action, speaks, fleet_default: fleetDefault, changed: false, writes: [], blockers, detail: "" };
   if (action === "show") { result.detail = `${employee} speaks ${spoken.voice ?? "nothing"} (${speaks.source})`; return result; }
 
   const to = options.clear ? null : options.assign!;
