@@ -108,7 +108,6 @@ authorities:
       - projects.{slug}.project_id
       - projects.{slug}.repo_path
       - projects.{slug}.description
-      - projects.{slug}.status
       - projects.{slug}.source_artifacts
       - projects.{slug}.template
       - projects.{slug}.ticket_provider.type

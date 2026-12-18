@@ -1137,7 +1137,7 @@ try {
     const path = mutated("forked-target", (doc) => {
       const projections = doc.get("projections");
       const clone = doc.createNode(projections.get(0).toJSON());
-      clone.set("source", "projects.{slug}.status");
+      clone.set("source", "projects.{slug}.description");
       clone.set("field", "forked_target");
       projections.add(clone);
     });
