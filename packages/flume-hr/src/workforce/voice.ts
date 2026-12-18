@@ -9,6 +9,8 @@
 //   flume identity voice <employee> --assign meg --clone "Meg from Family Guy" [--pick N] [--apply]
 //                                                                     clone a new Vox voice (voxxy voice clone), then pin it
 //   flume identity voice <employee> --clear [--apply]                 drop the pin: inherit the fleet default again
+//   flume identity voice project-pm --cwd <dir> [--json]              the PM that owns <dir> (deepest registry project_path, role pm), and its voice;
+//                                                                     the one resolver for seat-voice and every other "speak as the project's PM" caller
 //
 // Run from inside a desk (HERMES_HOME / HERMES_PROFILE), the employee may be omitted: the desk is the employee.
 // The pin is written by the template's own voice transform (voice-config.py), never a private copy, so the PM deploy,
@@ -20,6 +22,7 @@ import YAML from "yaml";
 import { resolveFlumeRoot } from "../kernel/paths";
 import { callerRunsProfile, cycleProfileViaSocket, deskDirOf, fleetBaseConfigPath, fleetHome, readGateway } from "./channel";
 import { deskProfileOf, identityCensus, resolveEmployee } from "./company";
+import { projectOwnerOf } from "./plane-desk";
 
 const VOICE_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 const PLUGIN = "vox";
@@ -33,7 +36,12 @@ export interface VoiceOptions {
   force?: boolean;
   apply?: boolean;
   noReload?: boolean;
+  /** With the employee `project-pm`: the directory whose owning PM is meant (default: the caller's cwd). */
+  cwd?: string;
 }
+
+/** The employee argument that means "the PM that owns --cwd", exactly as `flume access as project-pm`. */
+export const PROJECT_PM = "project-pm";
 
 interface Spoken { voice: string | null; provider: string | null }
 
@@ -41,6 +49,8 @@ export interface VoiceResult {
   ok: boolean;
   apply: boolean;
   employee: string;
+  /** Set when the employee was resolved from a directory (`project-pm`): the real path that PM owns. */
+  project_dir?: string;
   profile: string | null;
   action: "show" | "assign" | "clone+assign" | "clear";
   speaks: Spoken & { source: "pinned" | "fleet default" | "none" };
@@ -169,13 +179,29 @@ async function pickUp(profile: string, noReload: boolean): Promise<{ action: str
 
 export async function employeeVoice(employeeArg: string | undefined, options: VoiceOptions = {}): Promise<VoiceResult> {
   const blockers: VoiceResult["blockers"] = [];
-  const employee = employeeArg ?? callerDesk();
+  let employee = employeeArg ?? callerDesk();
+  let projectDir: string | undefined;
   const action: VoiceResult["action"] = options.clear ? "clear" : options.clone ? "clone+assign" : options.assign ? "assign" : "show";
   const empty = (detail: string, profile: string | null = null): VoiceResult => ({
-    ok: false, apply: Boolean(options.apply), employee: employee ?? "", profile, action,
+    ok: false, apply: Boolean(options.apply), employee: employee ?? "", ...(projectDir ? { project_dir: projectDir } : {}), profile, action,
     speaks: { voice: null, provider: null, source: "none" }, fleet_default: null, changed: false, writes: [], blockers, detail,
   });
   if (!employee) { blockers.push({ code: "no-employee", detail: "name the employee, or run inside a desk (HERMES_HOME)" }); return empty("no employee"); }
+  if (options.cwd !== undefined && employee !== PROJECT_PM) {
+    blockers.push({ code: "invalid-flags", detail: `--cwd only applies to the employee ${PROJECT_PM}` });
+    return empty("refused");
+  }
+  if (employee === PROJECT_PM) {
+    // The same lookup `flume access as project-pm` uses: the registry row with role pm and the deepest project_path containing the directory.
+    try {
+      projectDir = realpathSync(resolve(options.cwd ?? process.cwd()));
+      employee = projectOwnerOf(projectDir);
+    } catch (error) {
+      employee = PROJECT_PM;
+      blockers.push({ code: "no-project-pm", detail: (error as Error).message });
+      return empty("no PM owns that directory");
+    }
+  }
   if (options.clear && (options.assign || options.clone)) blockers.push({ code: "invalid-flags", detail: "--clear takes no --assign or --clone" });
   if (options.clone && !options.assign) blockers.push({ code: "invalid-flags", detail: "--clone needs --assign <new-voice-slug>: the name the clone is saved under" });
   if (options.pick !== undefined && !options.clone) blockers.push({ code: "invalid-flags", detail: "--pick only applies to --clone" });
@@ -200,7 +226,7 @@ export async function employeeVoice(employeeArg: string | undefined, options: Vo
   const pinned = pinnedOf(delta);
   const fleetDefault = spokenOf(base.tts).voice;
   const speaks = { ...spoken, source: (spoken.voice ? (pinned ? "pinned" : "fleet default") : "none") as VoiceResult["speaks"]["source"] };
-  const result: VoiceResult = { ok: true, apply: Boolean(options.apply), employee, profile, action, speaks, fleet_default: fleetDefault, changed: false, writes: [], blockers, detail: "" };
+  const result: VoiceResult = { ok: true, apply: Boolean(options.apply), employee, ...(projectDir ? { project_dir: projectDir } : {}), profile, action, speaks, fleet_default: fleetDefault, changed: false, writes: [], blockers, detail: "" };
   if (action === "show") { result.detail = `${employee} speaks ${spoken.voice ?? "nothing"} (${speaks.source})`; return result; }
 
   const to = options.clear ? null : options.assign!;

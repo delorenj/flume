@@ -469,18 +469,19 @@ identityCmd
 
 identityCmd
   .command("voice")
-  .argument("[employee]", "Registry id, unhired specialist, or person name (default: the desk this runs inside)")
+  .argument("[employee]", "Registry id, unhired specialist, or person name (default: the desk this runs inside), or `project-pm`: the PM whose project_path contains --cwd")
   .description("The voice the employee speaks; --assign <voice> pins an existing Vox voice, --assign <new> --clone \"<who>\" clones one first (voxxy voice clone), --clear inherits the fleet default again (preview unless --apply)")
   .option("--assign <voice>", "Vox voice slug to pin on the employee's desk")
   .option("--clone <who>", "Clone a new Vox voice from a description first (\"Meg from Family Guy\"), saved as the --assign slug")
   .option("--pick <n>", "--clone only: take the Nth ranked clip (needed unattended for fictional characters)", (v: string) => Number.parseInt(v, 10))
   .option("--force", "--clone only: re-clone over an existing Vox voice of that name")
   .option("--clear", "Drop the desk's pin: speak the fleet default (~/.hermes/config.yaml tts.vox.voice)")
+  .option("--cwd <directory>", "With `project-pm`: the directory to find the owning PM for (default: caller's current directory); no PM owns it = exit 1")
   .option("--apply", "Write (and clone); without it, preview only")
   .option("--no-reload", "Write but do not cycle the desk through the gateway")
   .option("--json", "Output machine-parseable JSON")
   .action(async (employee: string | undefined, options) => {
-    await identityResult(async () => employeeVoice(employee, { assign: options.assign, clone: options.clone, pick: options.pick, force: Boolean(options.force), clear: Boolean(options.clear), apply: Boolean(options.apply), noReload: options.reload === false }), options.json, formatVoiceResult);
+    await identityResult(async () => employeeVoice(employee, { assign: options.assign, clone: options.clone, pick: options.pick, force: Boolean(options.force), clear: Boolean(options.clear), apply: Boolean(options.apply), noReload: options.reload === false, cwd: options.cwd }), options.json, formatVoiceResult);
   });
 
 identityCmd

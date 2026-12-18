@@ -56,10 +56,10 @@ writeFileSync(REG, YAML.stringify({ schema_version: 1, agents }), { mode: 0o600 
 writeFileSync(join(FLEET, "org.yaml"), "version: 1\ncompany: {name: Fixture Co., handle: Fix}\nceo: {id: ceo, display_name: Boss, title: CEO}\n");
 
 const python = spawnSync("sh", ["-c", "command -v python3"], { encoding: "utf8" }).stdout.trim();
-function flume(args, env = {}) {
+function flume(args, env = {}, cwd = work) {
   return new Promise((done) => {
     const child = spawn(process.execPath, [CLI, "identity", "voice", ...args, "--json"], {
-      cwd: work,
+      cwd,
       env: {
         PATH: `${BIN}:${dirname(python)}:/usr/bin:/bin`, HOME, NO_COLOR: "1", TMPDIR: "/tmp",
         HERMES_FLEET_HOME: FLEET, HERMES_AGENTS_REGISTRY: REG, HERMES_FLEET_REGISTRY_FILE: REG,
@@ -157,6 +157,46 @@ await check("inside a desk the employee defaults to that desk (HERMES_HOME)", as
   assert.equal(status, 0, JSON.stringify(body));
   assert.equal(body.employee, "ivy-pm");
   assert.equal(body.speaks.voice, "meg");
+});
+
+await check("project-pm --cwd resolves the PM that owns the directory (deepest project_path, role pm) and its voice", async () => {
+  const nested = join(REPOS, "ivy-pm", "src", "deep");
+  mkdirSync(nested, { recursive: true });
+  const { status, body } = await flume(["project-pm", "--cwd", nested]);
+  assert.equal(status, 0, JSON.stringify(body));
+  assert.equal(body.employee, "ivy-pm");
+  assert.equal(body.project_dir, nested);
+  assert.equal(body.speaks.voice, "meg");
+  const root = await flume(["project-pm", "--cwd", join(REPOS, "rhea-pm")]);
+  assert.equal(root.status, 0, JSON.stringify(root.body));
+  assert.equal(root.body.employee, "rhea-pm");
+  assert.equal(root.body.speaks.voice, "kurzgesagt");
+});
+
+await check("project-pm with no --cwd uses the caller's cwd", async () => {
+  const inside = await flume(["project-pm"], {}, join(REPOS, "rhea-pm"));
+  assert.equal(inside.status, 0, JSON.stringify(inside.body));
+  assert.equal(inside.body.employee, "rhea-pm");
+  const outside = await flume(["project-pm"]);
+  assert.equal(outside.status, 1, "the test's own cwd is outside every project");
+  assert.equal(outside.body.blockers[0].code, "no-project-pm");
+});
+
+await check("project-pm for a directory no PM owns exits non-zero with a clear message", async () => {
+  const { status, body } = await flume(["project-pm", "--cwd", work]);
+  assert.equal(status, 1);
+  assert.equal(body.ok, false);
+  assert.equal(body.blockers[0].code, "no-project-pm");
+  assert.match(body.blockers[0].detail, /No PM owns /u);
+  const gone = await flume(["project-pm", "--cwd", join(work, "does-not-exist")]);
+  assert.equal(gone.status, 1);
+  assert.equal(gone.body.blockers[0].code, "no-project-pm");
+});
+
+await check("--cwd without project-pm is refused", async () => {
+  const { status, body } = await flume(["ivy-pm", "--cwd", work]);
+  assert.equal(status, 1);
+  assert.equal(body.blockers[0].code, "invalid-flags");
 });
 
 server.close();
