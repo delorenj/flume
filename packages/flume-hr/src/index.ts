@@ -57,6 +57,7 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import YAML from "yaml";
 import { join } from "node:path";
+import { resolveFlumeRoot } from "./kernel/paths";
 
 const program = new Command();
 const commandArgs = process.argv.slice(2);
@@ -1054,6 +1055,50 @@ gatewayKeyCmd
   .option("--json", "Output machine-parseable JSON")
   .action(async (desks: string[], options) => {
     await gatewayKeyOutput(() => rotateGatewayKey([...new Set(desks.map((desk) => resolveDeskProfile(desk)))], { apply: Boolean(options.apply), group: options.group, restart: options.restart !== false }), options.json, formatGatewayKeyResult);
+  });
+
+// ============================================================================
+// GATEWAY ROUTING STRATEGY: the whole Hermes fleet on automaticai/auto or a strategy (automaticai/<name>/auto)
+// ============================================================================
+
+const gatewayCmd = program
+  .command("gateway")
+  .description("The fleet's AutomaticAI gateway routing (keys are `flume gateway-key`; strategies themselves are `tokies strategy`)");
+
+/** scripts/gateway-strategy.py with the terminal's stdio: it grants through tokies, edits the base and deltas, renders. */
+function runGatewayStrategy(args: string[]): never {
+  guardBrokenPipe();
+  const engine = process.env.FLUME_GATEWAY_STRATEGY?.trim() || join(resolveFlumeRoot(), "scripts/gateway-strategy.py");
+  const run = spawnSync("python3", [engine, ...args], { stdio: "inherit", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+  process.exit(run.error ? 1 : run.status ?? 1);
+}
+
+const gatewayStrategyCmd = gatewayCmd
+  .command("strategy")
+  .description("Switch the Hermes fleet (Telegram desks, the Bloodbank lane, delegated workers) between automaticai/auto and a routing strategy such as metered");
+
+gatewayStrategyCmd
+  .command("show")
+  .description("Read-only: the strategy the fleet base and each desk run on")
+  .option("--desk <desk...>", "Only these desks")
+  .option("--json", "Output machine-parseable JSON")
+  .action((options) => {
+    const desks: string[] = (options.desk ?? []).map((desk: string) => resolveDeskProfile(desk));
+    runGatewayStrategy(["show", ...desks.flatMap((desk) => ["--desk", desk]), ...(options.json ? ["--json"] : [])]);
+  });
+
+gatewayStrategyCmd
+  .command("use")
+  .argument("<name>", "A compiled routing strategy (tokies strategy list), or auto")
+  .description("Grant it to every desk consumer (tokies strategy grant), then move every auto-family model in the fleet base and the deltas onto it and re-render. --desk is a canary: the base only gains the picker names. No restart. Preview unless --apply")
+  .option("--desk <desk...>", "Only these desks (a canary)")
+  .option("--apply", "Grant, write and render (default is a preview)")
+  .option("--check-grants", "Preview: also dry-run the grants")
+  .option("--json", "Output machine-parseable JSON")
+  .action((name: string, options) => {
+    const desks: string[] = (options.desk ?? []).map((desk: string) => resolveDeskProfile(desk));
+    runGatewayStrategy(["use", name, ...desks.flatMap((desk) => ["--desk", desk]),
+      ...(options.apply ? ["--apply"] : []), ...(options.checkGrants ? ["--check-grants"] : []), ...(options.json ? ["--json"] : [])]);
   });
 
 // ============================================================================

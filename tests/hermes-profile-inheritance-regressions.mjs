@@ -551,6 +551,20 @@ for (const role of ["director", "em", "hr-director", "director-of-communications
     "a paid route outside the curated Hermes catalog must be reported");
 }
 {
+  // The auto family and routing strategies (automaticai/<name>/auto[/role]) are names the gateway resolves itself:
+  // `flume gateway strategy use` lists them, and a fallback or main model on one stays on the gateway.
+  const strategyCatalog = { ...BASE_CONFIG.providers.automaticai, api: "https://api-direct.automaticai.io/v1",
+    models: [...GATEWAY_MODELS, "automaticai/auto", "automaticai/auto/fast", "automaticai/metered/auto", "automaticai/metered/auto/subagent"] };
+  const f = auditRule(repo, makeFleet({ overrides: { providers: { automaticai: strategyCatalog },
+    model: { ...BASE_CONFIG.model, default: "automaticai/metered/auto" },
+    fallback_providers: [{ provider: "automaticai", model: "automaticai/metered/auto/subagent" }] } }), "hermes.gateway-routing");
+  assert.doesNotMatch(f.text, /uncurated route/, `auto-family and strategy names are not uncurated routes:\n${f.text}`);
+  assert.doesNotMatch(f.text, /providers\.automaticai\.api is/, "api-direct.automaticai.io is the same gateway");
+  assert.doesNotMatch(f.text, /fallback_providers entry/, "a fallback on a listed strategy name stays on the gateway");
+  const ipm = auditRule(repo, makeFleet({ overrides: { providers: { automaticai: { ...strategyCatalog, models: [...GATEWAY_MODELS, "automaticai/ipm-auto"] } } } }), "hermes.gateway-routing");
+  assert.match(ipm.text, /adds uncurated route\(s\): automaticai\/ipm-auto/, "a client family is not the operator's auto family");
+}
+{
   // Hermes only sends delegation.reasoning_effort for a provider literally named "custom";
   // a delegated child gets the configured name, so without a provider extra_body effort the
   // gateway applies the route default (kimi-2.8 = max).

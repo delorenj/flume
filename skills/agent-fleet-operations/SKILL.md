@@ -100,6 +100,9 @@ mechanical mapping is exact:
 - `flume gateway-key create` — `--shared`, `--group <GROUP>`, `--apply`, `--restart`, `--json`
 - `flume gateway-key set` — `--consumer <CONSUMER>`, `--group <GROUP>`, `--apply`, `--restart`, `--json`
 - `flume gateway-key rotate` — `--group <GROUP>`, `--apply`, `--no-restart`, `--json`
+- `flume gateway`
+- `flume gateway strategy show` — `--desk <DESK...>`, `--json`
+- `flume gateway strategy use` — `--desk <DESK...>`, `--apply`, `--check-grants`, `--json`
 - `flume handbook`
 - `flume handbook validate` — `--contract <CONTRACT>`, `--json`
 - `flume handbook bootstrap` — `--force`, `--dry-run`
@@ -818,6 +821,21 @@ as a turn on the `bloodbank` platform. The toolsets that turn gets come from
       revoked, host gateway restarted once (the old key stops working at once).
     Preview unless `--apply`. The engine is `scripts/gateway-member-tokens.py` (profile
     lock, leaf-only delta edit, render, vault read-back); call it through flume.
+  - **Which auto the fleet runs on: `flume gateway strategy`.** The gateway serves plain
+    `automaticai/auto[/role]` and named routing strategies `automaticai/<name>/auto[/role]`
+    (`metered`: DeepSeek direct, the capped OpenRouter key and Radium, for when the Claude and
+    OpenAI plans are spent; client-portal `gateway/ops/AUTO-ROUTER.md` "Routing strategies").
+    `flume gateway strategy use metered --apply` grants the strategy to every desk consumer
+    (`tokies strategy grant`, additive) BEFORE writing anything, then moves every auto-family
+    value in the fleet base and the deltas onto it in place (comments kept; the picker list
+    `providers.automaticai.models` only gains the strategy's five names) and re-renders every
+    desk under its lock. `use auto --apply` goes back. `--desk P` is a canary: only that
+    desk's delta gains the overrides (`use auto --desk P` removes them). `show` lists what
+    each desk runs. No restart: the chain is read per routed profile on agent create. The
+    front door for everything else about strategies is `tokies strategy` (its
+    `use NAME --surface all` switches Claude Code and this fleet together). Engine:
+    `scripts/gateway-strategy.py`; `hermes.gateway-routing` accepts auto-family and strategy
+    names in the picker list, and `api-direct.automaticai.io` as the same gateway.
   - **Restart to pick up a new key.** Secrets are applied at process start (`DeLoSecrets:
     applied N secrets` in `logs/gateway.systemd.log`; `/proc/<pid>/environ` will not
     show it). The host gateway hydrates each profile's secrets once per process, for

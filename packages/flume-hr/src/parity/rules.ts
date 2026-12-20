@@ -1958,7 +1958,15 @@ function urlHost(value: unknown): string {
 }
 
 function isGatewayUrl(value: unknown, gw: GatewayPolicy): boolean {
-  return urlHost(value) === gw.host;
+  const host = urlHost(value);
+  // api-direct.<domain> is the same gateway, app and tokens without the Cloudflare edge (client-portal gateway/ops/CLOUD.md).
+  return host === gw.host || (gw.host.startsWith("api.") && host === `api-direct.${gw.host.slice("api.".length)}`);
+}
+
+/** `<provider>/auto[/role]` or a routing strategy `<provider>/<name>/auto[/role]`: names the gateway resolves itself. */
+export function isAutoFamilyName(value: unknown, gw: GatewayPolicy): boolean {
+  const escaped = gw.provider.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  return new RegExp(`^${escaped}/(?:[a-z][a-z0-9-]{1,31}/)?auto(?:/(?:orchestrator|subagent|fast|strong))?$`, "u").test(String(value ?? "").trim());
 }
 
 /** hermes_cli/config.py `_deep_merge`: dicts merge recursively, a null never replaces a dict, anything else replaces. */
@@ -4161,12 +4169,15 @@ return [
         if (!provider || typeof provider !== "object") {
           problems.push(`no providers.${gw.provider} entry`);
         } else {
-          if (!String(provider.api ?? "").includes(gw.host)) problems.push(`providers.${gw.provider}.api is "${provider.api ?? ""}", not the ${gw.host} gateway`);
+          if (!isGatewayUrl(provider.api, gw) && !String(provider.api ?? "").includes(gw.host)) problems.push(`providers.${gw.provider}.api is "${provider.api ?? ""}", not the ${gw.host} gateway`);
           if (blank(keyEnv)) problems.push(`providers.${gw.provider} has no key_env, so no key reaches the gateway`);
           const configuredModels = new Set<string>(Array.isArray(provider.models) ? provider.models.map(String) : []);
           const requiredModels = new Set<string>(gw.models);
           const missingModels = gw.models.filter((model) => !configuredModels.has(model));
-          const extraModels = [...configuredModels].filter((model) => !requiredModels.has(model));
+          // The auto family and every routing strategy (automaticai/<name>/auto[/role], client-portal AUTO-ROUTER.md
+          // "Routing strategies") are virtual names the gateway resolves itself, not paid routes: `flume gateway strategy
+          // use` lists them so /model and fallbacks can reach the strategy the fleet runs on.
+          const extraModels = [...configuredModels].filter((model) => !requiredModels.has(model) && !isAutoFamilyName(model, gw));
           if (missingModels.length) problems.push(`providers.${gw.provider}.models omits ${missingModels.join(", ")}`);
           if (extraModels.length) problems.push(`providers.${gw.provider}.models adds uncurated route(s): ${extraModels.join(", ")}`);
           // Hermes sends delegation.reasoning_effort only when the child's provider is literally
