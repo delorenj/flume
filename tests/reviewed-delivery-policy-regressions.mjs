@@ -90,6 +90,34 @@ try {
       assert.throws(() => specialistPolicyRequest({ ...definition, charter }, root), /must not author/);
     }
   });
+  check("PM proportionate verification parses and composes without waiving evidence or authority", () => {
+    const front = YAML.parse(readFileSync(join(root, "roles/pm.md"), "utf8").split(/^---$/mu)[1]);
+    const directive = front.prime_directives.find(line => line.includes("**Proportionate verification, honest handback**"));
+    assert.ok(directive);
+    const verify = text => {
+      for (const requirement of [
+        /permission to proceed is not evidence of success/,
+        /already-authorized, cheaply reversible work, use bounded relevant checks and reuse unchanged valid evidence/,
+        /do not invent infrastructure or repeat unchanged review/,
+        /unavailable optional tool or imperfect evidence does not block independent work/,
+        /report the unchecked gap and concrete follow-up, never claim that review passed/,
+        /cursor-free capture and a provisional local edit can proceed without optional gateway motion review; retain the original evidence and public-release limits/,
+        /Required checks and independent adversarial review still apply to their scope/,
+        /independently substantiate handback claims, report what passed, failed or was not run/,
+        /never call a failed or unrunnable check a pass/,
+        /Missing acceptance or delivery evidence means no close/,
+        /Return unmet implementation criteria for repair; preserve reviewed candidates for integration-only recovery/,
+        /actual tool or access refusals, explicit owner or human holds, irreversible reserved effects, or demonstrated failures making it unsafe or impossible; continue independent work/,
+        /Preserve project contracts and existing authority; never bypass a refusal or hold/,
+      ]) assert.match(text, requirement);
+      assert.doesNotMatch(text, /A named check that fails, or that you cannot run, is a `px release`/);
+    };
+    verify(directive);
+    verify(outputs.get("pm-false"));
+    verify(outputs.get("pm-true"));
+    assert.throws(() => verify(directive.replace("never claim that review passed", "claim that review passed")), assert.AssertionError);
+    assert.throws(() => verify(directive.replace("independent adversarial review", "optional review")), assert.AssertionError);
+  });
   check("PM no-code/no-merge and contributor/reviewer/director authority remain intact", () => {
     const pm = outputs.get("pm-false"), dev = outputs.get("dev-false"), review = outputs.get("review-false"), director = outputs.get("director-false");
     assert.match(pm, /Never mutate code/);
