@@ -86,6 +86,18 @@ try {
       assert.equal(report.results[0].status,'blocked',kind);assert.deepEqual(report.changedFiles,[],kind);assert.deepEqual(snapshot(s.dir),before,kind);
     }
   }
+  const duplicate=fixture('no-manifest-duplicate');fs.unlinkSync(join(duplicate.repo,'.project.json'));
+  const duplicateRole=join(duplicate.repo,'agents/hermes/other');
+  put(join(duplicateRole,'role.yaml'),fs.readFileSync(join(duplicate.role,'role.yaml')));
+  put(join(duplicateRole,'SOUL.md'),fs.readFileSync(join(duplicate.role,'SOUL.md')));
+  put(join(duplicateRole,'runtime/SOUL.md'),fs.readFileSync(join(duplicate.role,'runtime/SOUL.md')));
+  const duplicateBefore=snapshot(duplicate.dir);
+  for(const args of [['--dry-run'],[]]) {
+    const result=duplicate.command(...args);
+    assert.notEqual(result.exit,0);assert.equal(result.results[0].status,'blocked');
+    assert.match(result.results[0].details.join('\n'),/multiple role directories claim this employee/);
+    assert.deepEqual(result.changedFiles,[]);assert.deepEqual(snapshot(duplicate.dir),duplicateBefore);
+  }
   const legacy=fixture('no-manifest-legacy');fs.unlinkSync(join(legacy.repo,'.project.json'));
   const legacyResult=legacy.command();assert.equal(legacyResult.exit,0,JSON.stringify(legacyResult));
   assert.match(legacyResult.results[0].details.join('\n'),/legacy discovery.*ownership is not verified/);

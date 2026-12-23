@@ -1305,15 +1305,21 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
 function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleResult {
   const details = ["soul-only: full scaffold parity was not checked or changed"];
   const changedFiles: string[] = [];
+  const discovered = discoverRoles(ctx.repoRoot);
+  const ids = new Set<string>();
+  for (const role of discovered) {
+    if (ids.has(role.agentId)) {
+      return { id: finding.id, title: finding.title, status: "blocked", summary: "SOUL-only selection has conflicting role ownership", changedFiles, details: [...details, `${role.agentId}: multiple role directories claim this employee`] };
+    }
+    ids.add(role.agentId);
+  }
   // Do not let a scoped empty declaration set fall back to discovery when a
   // manifest exists. An absent manifest retains the legacy discovery behavior;
   // a present but malformed or incomplete one cannot establish ownership.
-  let manifestPresent = false;
   try {
     const path = join(ctx.repoRoot, ".project.json");
     const stat = lstatIfPresent(path);
     if (stat) {
-      manifestPresent = true;
       if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("unsafe .project.json");
       const project: unknown = JSON.parse(readFileSync(path, "utf8"));
       if (!project || typeof project !== "object" || Array.isArray(project)) throw new Error("invalid .project.json root");
@@ -1341,9 +1347,6 @@ function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleRe
     return { id: finding.id, title: finding.title, status: "blocked", summary: "SOUL-only selection preflight refused", changedFiles, details: [...details, error instanceof Error ? error.message : String(error)] };
   }
   const selection = managedHermesScaffoldRoles(ctx);
-  if (manifestPresent && selection.roles.some(role => discoverRoles(ctx.repoRoot).filter(candidate => candidate.agentId === role.agentId).length !== 1)) {
-    return { id: finding.id, title: finding.title, status: "blocked", summary: "SOUL-only selection has conflicting role ownership", changedFiles, details };
-  }
   if (selection.blockers.length || !selection.roles.length) {
     return { id: finding.id, title: finding.title, status: "blocked", summary: "No safe provisioned scaffold selection", changedFiles, details: [...details, ...selection.blockers] };
   }
