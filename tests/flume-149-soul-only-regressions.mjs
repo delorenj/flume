@@ -61,6 +61,35 @@ try {
     }
     const before=snapshot(f.dir), result=f.command();assert.notEqual(result.exit,0,which);assert.ok(['blocked','partial'].includes(result.results[0].status),which);assert.deepEqual(result.changedFiles,[],which);assert.deepEqual(snapshot(f.dir),before,which);
   }
+  for (const kind of ['undeclared','empty-agents','missing-agents','malformed','unprovisioned','missing-state','invalid-state','duplicate-owner','mixed-selection']) {
+    const s=fixture(`selection-${kind}`), path=join(s.repo,'.project.json');
+    const project=JSON.parse(fs.readFileSync(path,'utf8'));
+    if(kind==='undeclared') project.agents={'other-pm':{role:'pm',role_dir:'agents/hermes/other',provisioning_state:'provisioned'}};
+    if(kind==='empty-agents') project.agents={};
+    if(kind==='missing-agents') delete project.agents;
+    if(kind==='unprovisioned') project.agents['demo-pm'].provisioning_state='unprovisioned';
+    if(kind==='missing-state') delete project.agents['demo-pm'].provisioning_state;
+    if(kind==='invalid-state') project.agents['demo-pm'].provisioning_state=['provisioned'];
+    if(kind==='duplicate-owner') project.agents['other-pm']={role:'pm',role_dir:'agents/hermes/pm',provisioning_state:'provisioned'};
+    if(kind==='mixed-selection') {
+      const other=join(s.repo,'agents/hermes/other');
+      put(join(other,'role.yaml'),'repo: demo\nrole: pm\nagent_id: other-pm\nprofile: other-pm\n');
+      put(join(other,'SOUL.md'),fs.readFileSync(join(s.role,'SOUL.md')));
+      put(join(other,'runtime/SOUL.md'),fs.readFileSync(join(s.role,'runtime/SOUL.md')));
+      project.agents['other-pm']={role:'pm',role_dir:'agents/hermes/other',provisioning_state:'unprovisioned'};
+    }
+    put(path,kind==='malformed'?'{invalid':JSON.stringify(project));
+    const before=snapshot(s.dir);
+    for(const dry of [true,false]) {
+      const args=['remediate','hermes.pm-scaffold',s.repo,...(kind==='mixed-selection'?[]:['--agent','demo-pm']),'--soul-only','--json',...(dry?['--dry-run']:[])];
+      const result=s.run(...args);assert.notEqual(result.status,0,kind);const report=JSON.parse(result.stdout);
+      assert.equal(report.results[0].status,'blocked',kind);assert.deepEqual(report.changedFiles,[],kind);assert.deepEqual(snapshot(s.dir),before,kind);
+    }
+  }
+  const legacy=fixture('no-manifest-legacy');fs.unlinkSync(join(legacy.repo,'.project.json'));
+  const legacyResult=legacy.command();assert.equal(legacyResult.exit,0,JSON.stringify(legacyResult));
+  assert.match(legacyResult.results[0].details.join('\n'),/legacy discovery.*ownership is not verified/);
+  assert.equal(legacyResult.changedFiles.length,2);
   const absent=fixture('absent');fs.unlinkSync(join(absent.role,'runtime/SOUL.md'));
   const missing=absent.command();assert.deepEqual(missing.changedFiles,[join(absent.role,'SOUL.md')]);assert.equal(fs.existsSync(join(absent.role,'runtime/SOUL.md')),false);assert.match(missing.results[0].details.join('\n'),/absent/);
   const f=fixture('flags'), before=snapshot(f.dir);

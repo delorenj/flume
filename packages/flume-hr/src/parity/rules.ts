@@ -1303,9 +1303,47 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
 
 
 function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleResult {
-  const selection = managedHermesScaffoldRoles(ctx);
   const details = ["soul-only: full scaffold parity was not checked or changed"];
   const changedFiles: string[] = [];
+  // Do not let a scoped empty declaration set fall back to discovery when a
+  // manifest exists. An absent manifest retains the legacy discovery behavior;
+  // a present but malformed or incomplete one cannot establish ownership.
+  let manifestPresent = false;
+  try {
+    const path = join(ctx.repoRoot, ".project.json");
+    const stat = lstatIfPresent(path);
+    if (stat) {
+      manifestPresent = true;
+      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("unsafe .project.json");
+      const project: unknown = JSON.parse(readFileSync(path, "utf8"));
+      if (!project || typeof project !== "object" || Array.isArray(project)) throw new Error("invalid .project.json root");
+      const agents = (project as Record<string, unknown>).agents;
+      if (!agents || typeof agents !== "object" || Array.isArray(agents)) throw new Error(".project.json agents must be a mapping");
+      const selected = Object.entries(agents).filter(([id]) => agentInScope(id));
+      if (!selected.length) throw new Error(scopedAgent ? `${scopedAgent}: not declared in .project.json` : "no employees declared in .project.json");
+      const dirs = new Set<string>();
+      for (const [id, value] of selected) {
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${id}: invalid project declaration`);
+        const entry = value as Record<string, unknown>;
+        if (entry.provisioning_state !== "provisioned") throw new Error(`${id}: provisioning_state must be provisioned`);
+        if (typeof entry.role_dir !== "string" || !entry.role_dir || typeof entry.role !== "string" || !entry.role) throw new Error(`${id}: role and role_dir required`);
+        const dir = resolve(ctx.repoRoot, entry.role_dir);
+        if (dirs.has(dir)) throw new Error(`${id}: role_dir is claimed by multiple employees`);
+        dirs.add(dir);
+        for (const [otherId, other] of Object.entries(agents)) {
+          if (otherId === id || !other || typeof other !== "object" || Array.isArray(other)) continue;
+          const otherDir = (other as Record<string, unknown>).role_dir;
+          if (typeof otherDir === "string" && otherDir && resolve(ctx.repoRoot, otherDir) === dir) throw new Error(`${id}: role_dir also claimed by ${otherId}`);
+        }
+      }
+    } else details.push("legacy discovery: .project.json is absent; provisioned manifest ownership is not verified");
+  } catch (error) {
+    return { id: finding.id, title: finding.title, status: "blocked", summary: "SOUL-only selection preflight refused", changedFiles, details: [...details, error instanceof Error ? error.message : String(error)] };
+  }
+  const selection = managedHermesScaffoldRoles(ctx);
+  if (manifestPresent && selection.roles.some(role => discoverRoles(ctx.repoRoot).filter(candidate => candidate.agentId === role.agentId).length !== 1)) {
+    return { id: finding.id, title: finding.title, status: "blocked", summary: "SOUL-only selection has conflicting role ownership", changedFiles, details };
+  }
   if (selection.blockers.length || !selection.roles.length) {
     return { id: finding.id, title: finding.title, status: "blocked", summary: "No safe provisioned scaffold selection", changedFiles, details: [...details, ...selection.blockers] };
   }
