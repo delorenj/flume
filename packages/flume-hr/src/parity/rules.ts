@@ -983,6 +983,64 @@ export const SOUL_COMPOSED_MARKER = "Composed by flume from roles/";
  */
 export const SCAFFOLD_SCRIPTS_ONLY_ENV = "FLUME_SCAFFOLD_SCRIPTS_ONLY";
 export const SCAFFOLD_SOUL_ONLY_ENV = "FLUME_SCAFFOLD_SOUL_ONLY";
+export const SCAFFOLD_SOUL_POLICY_ENV = "FLUME_SCAFFOLD_SOUL_POLICY";
+
+/** Project only the named canonical one-line PM directive into composer-owned text. */
+export function projectProportionateVerification(current: string, canonical: string): string {
+  const title = "**Proportionate verification, honest handback**";
+  const anchor = "**Evidence over status**";
+  const roleHeading = "## Role-specific behavior";
+  const count = (text: string, part: string) => text.split(part).length - 1;
+  const section = (text: string) => {
+    if (count(text, roleHeading) !== 1) throw new Error("ambiguous or missing Role-specific behavior section");
+    const start = text.indexOf(roleHeading);
+    if ((start !== 0 && text[start - 1] !== "\n") || !/^## Role-specific behavior\r?\n/.test(text.slice(start))) throw new Error("invalid Role-specific behavior heading");
+    const directives = "**Prime directives (non-negotiable):**";
+    if (count(text, directives) !== 1) throw new Error("ambiguous or missing prime directives");
+    const prime = text.indexOf(directives);
+    if (prime < start || text[prime - 1] !== "\n") throw new Error("invalid prime directives section");
+    const beforePrime = text.slice(start + roleHeading.length, prime);
+    const lastHeading = beforePrime.match(/(?:^|\n)## ([^\r\n]+)/gu)?.at(-1) ?? "";
+    if (!lastHeading.includes("Provider gate")) throw new Error("prime directives are outside PM role behavior");
+    const listStart = text.indexOf("\n", prime) + 1;
+    if (!listStart) throw new Error("unterminated prime directives heading");
+    let end = listStart;
+    while (end < text.length && text.startsWith("- ", end)) {
+      const newline = text.indexOf("\n", end);
+      if (newline < 0) throw new Error("unterminated prime directive");
+      end = newline + 1;
+    }
+    return { start: listStart, end };
+  };
+  const line = (text: string, label: string, area: { start: number; end: number }) => {
+    if (count(text, label) !== 1) throw new Error(`ambiguous or missing ${label}`);
+    const pos = text.indexOf(label);
+    const start = text.lastIndexOf("\n", pos) + 1;
+    let end = text.indexOf("\n", pos);
+    if (end === -1) throw new Error(`unterminated ${label}`);
+    if (text[end - 1] === "\r") end--;
+    if (start < area.start || end > area.end || !text.slice(start, end).startsWith(`- ${label}`)) throw new Error(`invalid ${label} bullet`);
+    const following = text.slice(text.indexOf("\n", pos) + 1).split("\n", 1)[0] ?? "";
+    if (/^[ \t]+\S/u.test(following)) throw new Error(`multiline ${label} bullet is ambiguous`);
+    return { start, end, text: text.slice(start, end) };
+  };
+  if (count(current, "<!-- Composed by flume from roles/pm.md.") !== 1) throw new Error("PM composer ownership marker required");
+  const sourceArea = section(canonical);
+  const directive = line(canonical, title, sourceArea).text;
+  line(canonical, anchor, sourceArea);
+  if (canonical.includes("\uFFFD") || current.includes("\uFFFD")) throw new Error("SOUL text is not safely UTF-8 representable");
+  const area = section(current);
+  const anchorLine = line(current, anchor, area);
+  const occurrences = count(current, title);
+  if (occurrences > 1) throw new Error("duplicate proportionate verification directive");
+  if (occurrences === 1) {
+    const existing = line(current, title, area);
+    if (existing.start <= anchorLine.end) throw new Error("policy directive precedes its anchor");
+    return current.slice(0, existing.start) + directive + current.slice(existing.end);
+  }
+  const newline = current.slice(anchorLine.end, anchorLine.end + 2) === "\r\n" ? "\r\n" : "\n";
+  return current.slice(0, anchorLine.end) + newline + directive + current.slice(anchorLine.end);
+}
 
 /** The `## ` headings every generation of the three renderers emitted. */
 const SOUL_RENDERED_SPINE = ["## Identity", "## Tone", "## Role-specific behavior"];
@@ -1303,7 +1361,9 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
 
 
 function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleResult {
-  const details = ["soul-only: full scaffold parity was not checked or changed"];
+  const policy = process.env[SCAFFOLD_SOUL_POLICY_ENV];
+  const details = [policy ? `soul-only policy ${policy}: full scaffold parity not assessed` : "soul-only: full scaffold parity was not checked or changed"];
+  if (policy && policy !== "proportionate-verification") return { id: finding.id, title: finding.title, status: "blocked", summary: "unsupported SOUL policy", changedFiles: [], details };
   const changedFiles: string[] = [];
   const discovered = discoverRoles(ctx.repoRoot);
   const ids = new Set<string>();
@@ -1358,6 +1418,7 @@ function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleRe
       const prefix = role.agentId || role.role;
       if (!ROLE_FILE_NAME.test(role.role) || !existsSync(join(soulRolesDir(ctx.pjanglerRoot), `${role.role}.md`))) throw new Error(`${prefix}: role definition is missing or invalid`);
       if (role.identity.state === "invalid") throw new Error(`${prefix}: invalid identity: ${role.identity.reason}`);
+      if (policy && role.role !== "pm") throw new Error(`${prefix}: policy applies to PM roles only`);
       const rel = relative(resolve(ctx.repoRoot), resolve(role.roleDir));
       if (!rel || rel === ".." || rel.startsWith(`..${sep}`)) throw new Error(`${prefix}: unsafe role path`);
       let current = resolve(ctx.repoRoot);
@@ -1391,8 +1452,11 @@ function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleRe
       try {
         const deployed = entries.find(entry => entry.path === runtime)?.before ?? entries.find(entry => entry.path === tracked)?.before ?? null;
         const composed = composeSoul(ctx.pjanglerRoot, soulIdentityOf(role), deployed);
-        details.push(`${prefix}: composed from roles/${basename(composed.source)} (tone ${composed.tone.key}, ${composed.tone.origin})`);
-        for (const entry of entries) if (entry.before !== composed.text) plans.push({ ...entry, text: composed.text });
+        details.push(policy ? `${prefix}: projecting ${policy} from roles/pm.md only` : `${prefix}: composed from roles/${basename(composed.source)} (tone ${composed.tone.key}, ${composed.tone.origin})`);
+        for (const entry of entries) {
+          const text = policy ? projectProportionateVerification(entry.before, composed.text) : composed.text;
+          if (entry.before !== text) plans.push({ ...entry, text });
+        }
       } catch (error) {
         if (error instanceof RetiredRoleError) preserved.push(`${prefix}: retired role ${error.role}; SOULs preserved`);
         else throw error;
@@ -1428,7 +1492,7 @@ function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleRe
   } catch (error) {
     return { id: finding.id, title: finding.title, status: changedFiles.length ? "partial" : "blocked", summary: changedFiles.length ? "SOUL-only interrupted after changes" : "SOUL-only preflight refused", changedFiles, details: [...details, error instanceof Error ? error.message : String(error)] };
   }
-  return { id: finding.id, title: finding.title, status: changedFiles.length ? "applied" : "noop", summary: changedFiles.length ? "SOUL-only composition planned or applied; full scaffold parity not assessed" : "SOUL-only: no changes required; full scaffold parity not assessed", changedFiles, details };
+  return { id: finding.id, title: finding.title, status: changedFiles.length ? "applied" : "noop", summary: policy ? (changedFiles.length ? `SOUL policy ${policy} planned or applied; full scaffold parity not assessed` : `SOUL policy ${policy}: no changes required; full scaffold parity not assessed`) : (changedFiles.length ? "SOUL-only composition planned or applied; full scaffold parity not assessed" : "SOUL-only: no changes required; full scaffold parity not assessed"), changedFiles, details };
 }
 
 function renderSentinelPrompt(role: RoleMeta, templateRoleDir: string): string {

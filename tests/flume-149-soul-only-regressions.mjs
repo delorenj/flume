@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
+import { buildSync } from 'esbuild';
+import { pathToFileURL } from 'node:url';
 
 const root = resolve(import.meta.dirname, '..');
 const cli = join(root, 'packages/flume-hr/dist/index.js');
@@ -107,5 +109,48 @@ try {
   const f=fixture('flags'), before=snapshot(f.dir);
   for(const args of [ ['remediate','--all','--soul-only','--json'], ['remediate','hermes.runtime-singleton',f.repo,'--soul-only','--json'], ['remediate','hermes.pm-scaffold',f.repo,'--soul-only','--scripts-only','--json'], ['remediate','hermes.pm-scaffold',f.repo,'--agent','nobody','--soul-only','--json'] ]) assert.notEqual(f.run(...args).status,0,JSON.stringify(args));
   assert.deepEqual(snapshot(f.dir),before);
+  const entry=join(work,'entry.ts'), bundle=join(root,'node_modules/.cache/flume149-policy-test.mjs');
+  put(entry,`export { projectProportionateVerification } from ${JSON.stringify(join(root,'packages/flume-hr/src/parity/rules.ts'))};\n`);
+  fs.mkdirSync(dirname(bundle),{recursive:true});
+  buildSync({entryPoints:[entry],bundle:true,platform:'node',format:'esm',packages:'external',outfile:bundle,logLevel:'silent',nodePaths:[join(root,'node_modules'),join(root,'packages/flume-hr/node_modules')]});
+  const {projectProportionateVerification}=await import(pathToFileURL(bundle).href);
+  const policy='proportionate-verification', title='**Proportionate verification, honest handback**';
+  const malformedCanonical='## Role-specific behavior\n## Provider gate\n**Prime directives (non-negotiable):**\n- **Evidence over status** a\n- '+title+' one\n- '+title+' two\n';
+  assert.throws(()=>projectProportionateVerification('<!-- Composed by flume from roles/pm.md. -->\n'+malformedCanonical,malformedCanonical),/ambiguous/);
+  for(const named of [false,true]) {
+    const p=fixture(`policy-${named}`,named), full=p.command();assert.equal(full.exit,0,JSON.stringify(full));
+    const paths=[join(p.role,'SOUL.md'),join(p.role,'runtime/SOUL.md')];
+    const canonical=fs.readFileSync(paths[0],'utf8');
+    const directive=canonical.split('\n').filter(line=>line.startsWith(`- ${title}`));assert.equal(directive.length,1);
+    const custom=canonical.replace(directive[0]+'\n','').replace('## Handback: clean verified work or a durable checkpoint','## Handback: clean verified work or a durable checkpoint\nCustom reviewed-delivery material must remain unchanged.');
+    for(const path of paths)put(path,custom);
+    const before=snapshot(p.dir), preview=p.command('--policy',policy,'--dry-run');
+    assert.equal(preview.exit,0,JSON.stringify(preview));assert.deepEqual(preview.changedFiles,paths);assert.deepEqual(snapshot(p.dir),before);
+    const predicted=projectProportionateVerification(custom,canonical);
+    const applied=p.command('--policy',policy);assert.equal(applied.exit,0,JSON.stringify(applied));assert.deepEqual(applied.changedFiles,paths);
+    for(const path of paths){const text=fs.readFileSync(path,'utf8');assert.equal(text,predicted);assert.equal(text.replace(directive[0]+'\n',''),custom);assert.match(text,/Custom reviewed-delivery material must remain unchanged/);if(named)assert.match(text,/agent-grolf/);}
+    const after=snapshot(p.dir);for(const key of ['SOUL.md','runtime']) { if(key==='SOUL.md')after.repo.agents.hermes.pm[key].bytes=before.repo.agents.hermes.pm[key].bytes; else after.repo.agents.hermes.pm.runtime['SOUL.md'].bytes=before.repo.agents.hermes.pm.runtime['SOUL.md'].bytes; } assert.deepEqual(after,before);
+    assert.equal(p.command('--policy',policy,'--dry-run').results[0].status,'noop');
+    for(const path of paths)put(path,predicted.replace(directive[0],`- ${title} — old policy.`));
+    const old=fs.readFileSync(paths[0],'utf8');assert.equal(p.command('--policy',policy).exit,0);
+    assert.equal(fs.readFileSync(paths[0],'utf8').replace(directive[0],`- ${title} — old policy.`),old);
+    assert.equal(p.command('--policy',policy).results[0].status,'noop');
+  }
+  for(const kind of ['duplicate-anchor','missing-anchor','duplicate-directive','wrong-section','no-marker','multiline','non-pm']) {
+    const p=fixture(`policy-refusal-${kind}`);assert.equal(p.command().exit,0);const tracked=join(p.role,'SOUL.md'),runtime=join(p.role,'runtime/SOUL.md');
+    let text=fs.readFileSync(runtime,'utf8');
+    if(kind==='duplicate-anchor') text=text.replace('- **Evidence over status**','- **Evidence over status** duplicate\n- **Evidence over status**');
+    if(kind==='missing-anchor') text=text.replace('**Evidence over status**','**Evidence unavailable**');
+    if(kind==='duplicate-directive') text=text.replace(`- ${title}`,`- ${title} duplicate\n- ${title}`);
+    if(kind==='wrong-section') text=text.replace('## Role-specific behavior','## Different behavior');
+    if(kind==='no-marker') text=text.replace('<!-- Composed by flume from roles/pm.md.','<!-- No composer ownership.');
+    if(kind==='multiline') text=text.replace(`- ${title}`,`  unrelated continuation\n- ${title}`).replace(/(- \*\*Proportionate verification, honest handback\*\*[^\n]*\n)/,'$1  continuation\n');
+    put(runtime,text);
+    if(kind==='non-pm'){put(join(p.role,'role.yaml'),fs.readFileSync(join(p.role,'role.yaml'),'utf8').replace('role: pm','role: director'));const manifest=JSON.parse(fs.readFileSync(join(p.repo,'.project.json'),'utf8'));manifest.agents['demo-pm'].role='director';put(join(p.repo,'.project.json'),JSON.stringify(manifest));}
+    const before=snapshot(p.dir);for(const args of [['--dry-run'],[]]){const result=p.command('--policy',policy,...args);assert.notEqual(result.exit,0,kind);assert.ok(['blocked','partial'].includes(result.results[0].status),kind);assert.deepEqual(result.changedFiles,[],kind);assert.deepEqual(snapshot(p.dir),before,kind);}
+  }
+  const policyFlags=fixture('policy-flags'), policyFlagsBefore=snapshot(policyFlags.dir);
+  for(const args of [ ['remediate','hermes.pm-scaffold',policyFlags.repo,'--policy',policy,'--json'], ['remediate','hermes.pm-scaffold',policyFlags.repo,'--soul-only','--policy','unknown','--json'], ['remediate','--all','--soul-only','--policy',policy,'--json'], ['remediate','hermes.runtime-singleton',policyFlags.repo,'--soul-only','--policy',policy,'--json'], ['remediate','hermes.pm-scaffold',policyFlags.repo,'--soul-only','--scripts-only','--policy',policy,'--json'] ]) assert.notEqual(policyFlags.run(...args).status,0,JSON.stringify(args));
+  assert.deepEqual(snapshot(policyFlags.dir),policyFlagsBefore);
   console.log('FLUME-149 SOUL-only CLI preservation, scope, refusals and convergence passed');
 } finally { fs.rmSync(work,{recursive:true,force:true}); }

@@ -22,7 +22,7 @@ import { registerOrgCli, isOrgJsonInvocation, orgParserFailureEnvelope } from ".
 import { fleetEnvelopeExitCode, renderFleetJson } from "./org/output";
 import { recipeRegistry } from "./parity/catalog";
 import { lifecycleContext, runAudit, runMigrationForRules } from "./parity/index";
-import { formatAuditReport, formatMigrationReport, scopeEmployee, SCAFFOLD_SCRIPTS_ONLY_ENV, SCAFFOLD_SOUL_ONLY_ENV, type MigrationReport } from "./parity/rules";
+import { formatAuditReport, formatMigrationReport, scopeEmployee, SCAFFOLD_SCRIPTS_ONLY_ENV, SCAFFOLD_SOUL_ONLY_ENV, SCAFFOLD_SOUL_POLICY_ENV, type MigrationReport } from "./parity/rules";
 import { REGISTER_PROJECTS_ENV } from "./parity/reconcile";
 import { SOUL_TONES, type HermesAgentContext } from "./hire/types";
 import { offboardEmployee, formatOffboardResult } from "./hire/offboard";
@@ -1307,13 +1307,16 @@ program
   .option("--all", "Correct every fixable failing rule, and report each one it may not touch")
   .option("--register-projects", "Authorize org.project-records to create the project records it reports; without it that rule only says what it would register")
   .option("--soul-only", "hermes.pm-scaffold only: compose existing eligible SOUL files without changing the scaffold")
+  .option("--policy <key>", "with --soul-only: update only proportionate-verification")
   .option("--scripts-only", "hermes.pm-scaffold only: refresh the role's .scripts/ and nothing else (no SOUL compose, wrapper, .gitignore, runtime seed, profile metadata or registry row)")
   .option("--no-reload", "org.plane-credential only: write and render the desks, do not cycle the running gateway profiles (then run hermes-gateway-restart --reason ... once)")
   .option("--dry-run", "Report what would change without changing it")
   .option("--json", "Output machine-parseable JSON")
   .action(async (finding: string | undefined, repo: string | undefined, options) => {
     guardBrokenPipe();
-    const usage = options.soulOnly && options.scriptsOnly
+    const usage = options.policy !== undefined && (!options.soulOnly || options.all || finding !== "hermes.pm-scaffold" || options.policy !== "proportionate-verification")
+      ? "--policy proportionate-verification requires --soul-only and the named hermes.pm-scaffold rule"
+      : options.soulOnly && options.scriptsOnly
       ? "--soul-only and --scripts-only are mutually exclusive"
       : options.soulOnly && (options.all || finding !== "hermes.pm-scaffold")
         ? "--soul-only narrows hermes.pm-scaffold only; name that rule and drop --all"
@@ -1336,6 +1339,8 @@ program
     if (options.registerProjects) process.env[REGISTER_PROJECTS_ENV] = "1";
     if (options.scriptsOnly) process.env[SCAFFOLD_SCRIPTS_ONLY_ENV] = "1";
     if (options.soulOnly) process.env[SCAFFOLD_SOUL_ONLY_ENV] = "1";
+    if (options.policy !== undefined) process.env[SCAFFOLD_SOUL_POLICY_ENV] = options.policy;
+    else delete process.env[SCAFFOLD_SOUL_POLICY_ENV];
     if (options.reload === false) process.env[NO_GATEWAY_RELOAD_ENV] = "1";
     if (options.agent) scopeEmployee(resolve(repo ?? process.cwd()), options.agent, options.all ? [] : [finding!]);
     const report = options.all
