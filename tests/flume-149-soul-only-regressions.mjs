@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { join, resolve, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import YAML from 'yaml';
+
+const root = resolve(import.meta.dirname, '..');
+const cli = join(root, 'packages/flume-hr/dist/index.js');
+const work = fs.mkdtempSync(join(process.env.TMPDIR, 'flume149-soul-'));
+const put = (p, text) => { fs.mkdirSync(dirname(p), {recursive:true}); fs.writeFileSync(p, text); };
+const snapshot = p => {
+  const s = fs.lstatSync(p);
+  if (s.isSymbolicLink()) return {link:fs.readlinkSync(p)};
+  if (s.isDirectory()) return Object.fromEntries(fs.readdirSync(p).sort().map(n=>[n,snapshot(join(p,n))]));
+  return {bytes:fs.readFileSync(p).toString('base64'),mode:s.mode};
+};
+function fixture(name, named = false) {
+  const dir=join(work,name), repo=join(dir,'repo'), home=join(dir,'home'), role=join(repo,'agents/hermes/pm');
+  fs.mkdirSync(role,{recursive:true});
+  put(join(repo,'.project.json'),JSON.stringify({project_id:'demo',repo_path:repo,agents:{'demo-pm':{role:'pm',role_dir:'agents/hermes/pm',provisioning_state:'provisioned'}}}));
+  put(join(role,'role.yaml'),YAML.stringify({repo:'demo',role:'pm',agent_id:'demo-pm',profile:'demo-pm',display_name:'Demo',purpose:'Preserve purpose',soul_tone:'direct',template_rev:'keep-me',...(named?{identity:{name:'grolf',recall_banks:['agent-demo-pm']}}:{})}));
+  const old='<!-- Composed by flume from roles/pm.md. -->\n## Identity\n## Tone\n## Role-specific behavior\nOld prose\n';
+  put(join(role,'SOUL.md'),old); put(join(role,'runtime/SOUL.md'),old);
+  fs.chmodSync(join(role,'SOUL.md'),0o640); fs.chmodSync(join(role,'runtime/SOUL.md'),0o600);
+  for(const [p,text] of Object.entries({'.scripts/lifecycle.sh':'obsolete local\n','.scripts/sentinel.prompt.md':'sentinel\n','.scripts/local.sh':'modified\n','hermes':'wrapper\n','.gitignore':'runtime/\n','runtime/profile.yaml':'operator: yes\n','runtime/state.db':'state\n'})) put(join(role,p),text);
+  put(join(repo,'agents/hermes/other/role.yaml'),'role: contributor\nagent_id: other\n');
+  put(join(repo,'agents/hermes/other/SOUL.md'),'unrelated employee\n');
+  put(join(home,'.hermes/agents-registry.yaml'),'registry unchanged\n');
+  const profile=join(home,'.hermes/profiles/demo-pm');fs.mkdirSync(profile,{recursive:true});fs.symlinkSync(join(role,'runtime/SOUL.md'),join(profile,'SOUL.md'));
+  const env={...process.env,HOME:home,HERMES_FLEET_HOME:join(home,'.hermes'),HERMES_AGENTS_REGISTRY:join(home,'.hermes/agents-registry.yaml'),HERMES_FLEET_REGISTRY_FILE:join(home,'.hermes/agents-registry.yaml'),HERMES_FLEET_ENV:join(dir,'none'),HERMES_TEMPLATE_CONFIG:join(dir,'none'),FLUME_HOST_OVERLAY:'none',PJ_PROJECT_REGISTRY:join(dir,'none'),GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_SYSTEM:'/dev/null'};
+  delete env.FLUME_SCAFFOLD_SOUL_ONLY; delete env.FLUME_SCAFFOLD_SCRIPTS_ONLY;
+  const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:repo,env,encoding:'utf8',timeout:30000});
+  const command=(...args)=>{const r=run('remediate','hermes.pm-scaffold',repo,'--agent','demo-pm','--soul-only','--json',...args);assert.ok(r.stdout,r.stderr);return {exit:r.status,...JSON.parse(r.stdout)};};
+  return {dir,repo,home,role,profile,run,command};
+}
+try {
+  for(const named of [false,true]) {
+    const f=fixture(`normal-${named}`,named), before=snapshot(f.dir), preview=f.command('--dry-run');
+    assert.equal(preview.exit,0,JSON.stringify(preview));assert.equal(preview.results[0].status,'applied');assert.deepEqual(snapshot(f.dir),before);
+    const expected=[join(f.role,'SOUL.md'),join(f.role,'runtime/SOUL.md')];assert.deepEqual(preview.changedFiles,expected);
+    const apply=f.command();assert.deepEqual(apply.changedFiles,expected);assert.equal(apply.exit,0,JSON.stringify(apply));
+    const after=snapshot(f.dir);for(const p of ['SOUL.md','runtime/SOUL.md']) { const parts=p.split('/');let a=after.repo.agents.hermes.pm,b=before.repo.agents.hermes.pm;for(const part of parts){a=a[part];b=b[part];} assert.equal(a.mode,b.mode);a.bytes=b.bytes; }
+    assert.deepEqual(after,before);const soul=fs.readFileSync(join(f.profile,'SOUL.md'),'utf8');
+    assert.match(soul,/Preserve purpose/);assert.match(soul,/reversible/i);if(named)assert.match(soul,/agent-grolf/);
+    assert.equal(fs.readFileSync(join(f.role,'SOUL.md'),'utf8'),soul);
+    assert.equal(f.command('--dry-run').results[0].status,'noop');
+    const alias=f.run('migrate','hermes.pm-scaffold',f.repo,'--agent','demo-pm','--soul-only','--dry-run','--json');assert.equal(alias.status,0,alias.stderr);assert.equal(JSON.parse(alias.stdout).results[0].status,'noop');
+  }
+  for(const which of ['tracked','runtime','mixed','unsafe-target','unsafe-parent','hardlink','bad-identity','retired','missing-role']) {
+    const f=fixture(which), tracked=join(f.role,'SOUL.md'), runtime=join(f.role,'runtime/SOUL.md');
+    if(which==='tracked'||which==='mixed') put(tracked,'Authored tracked persona\n');
+    if(which==='runtime') put(runtime,'Authored runtime persona\n');
+    if(which==='unsafe-target') {fs.unlinkSync(runtime);fs.symlinkSync(tracked,runtime);}
+    if(which==='unsafe-parent') {fs.renameSync(join(f.role,'runtime'),join(f.dir,'outside'));fs.symlinkSync(join(f.dir,'outside'),join(f.role,'runtime'));}
+    if(which==='hardlink') {fs.unlinkSync(runtime);fs.linkSync(tracked,runtime);}
+    if(which==='bad-identity') put(join(f.role,'role.yaml'),fs.readFileSync(join(f.role,'role.yaml'),'utf8')+'identity:\n  name: demo-pm\n');
+    if(which==='retired'||which==='missing-role') {
+      const roleName=which==='retired'?'em':'nonexistent-role';
+      put(join(f.role,'role.yaml'),fs.readFileSync(join(f.role,'role.yaml'),'utf8').replace('role: pm',`role: ${roleName}`));
+      const project=JSON.parse(fs.readFileSync(join(f.repo,'.project.json'),'utf8'));project.agents['demo-pm'].role=roleName;put(join(f.repo,'.project.json'),JSON.stringify(project));
+    }
+    const before=snapshot(f.dir), result=f.command();assert.notEqual(result.exit,0,which);assert.ok(['blocked','partial'].includes(result.results[0].status),which);assert.deepEqual(result.changedFiles,[],which);assert.deepEqual(snapshot(f.dir),before,which);
+  }
+  const absent=fixture('absent');fs.unlinkSync(join(absent.role,'runtime/SOUL.md'));
+  const missing=absent.command();assert.deepEqual(missing.changedFiles,[join(absent.role,'SOUL.md')]);assert.equal(fs.existsSync(join(absent.role,'runtime/SOUL.md')),false);assert.match(missing.results[0].details.join('\n'),/absent/);
+  const f=fixture('flags'), before=snapshot(f.dir);
+  for(const args of [ ['remediate','--all','--soul-only','--json'], ['remediate','hermes.runtime-singleton',f.repo,'--soul-only','--json'], ['remediate','hermes.pm-scaffold',f.repo,'--soul-only','--scripts-only','--json'], ['remediate','hermes.pm-scaffold',f.repo,'--agent','nobody','--soul-only','--json'] ]) assert.notEqual(f.run(...args).status,0,JSON.stringify(args));
+  assert.deepEqual(snapshot(f.dir),before);
+  console.log('FLUME-149 SOUL-only CLI preservation, scope, refusals and convergence passed');
+} finally { fs.rmSync(work,{recursive:true,force:true}); }

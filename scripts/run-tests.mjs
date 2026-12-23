@@ -83,6 +83,7 @@ const SUITES = [
   "tests/flume-45-hire-manifest.mjs",
   "tests/flume-97-registration-regressions.mjs",
   "tests/flume-97-scaffold-regressions.mjs",
+  "tests/flume-149-soul-only-regressions.mjs",
   "tests/telegram-hire-regressions.mjs",
   "tests/registry-comments-regressions.mjs",
   "tests/tree-diff-regressions.mjs",
@@ -232,7 +233,7 @@ for (const [index, step] of steps.entries()) {
   const nativeUsageSuite = step.script === "tests/usage-spec.test.mjs" ||
     step.script === "tests/hub-commands.integration.test.mjs";
   const env = { ...process.env, ...HERMETIC_ENV };
-  if (nativeUsageSuite || step.script === "tests/reviewed-delivery-policy-regressions.mjs") {
+  if (nativeUsageSuite || step.script === "tests/reviewed-delivery-policy-regressions.mjs" || step.script === "tests/flume-149-soul-only-regressions.mjs") {
     // These audited suites support caller scratch, not legacy package-root fixtures.
     env.TMPDIR = process.env.TMPDIR ?? "";
   }

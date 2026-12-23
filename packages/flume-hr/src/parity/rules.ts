@@ -1,5 +1,5 @@
-import { constants as fsConstants, existsSync, lstatSync, statSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync, chmodSync, copyFileSync, rmSync } from "node:fs";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { constants as fsConstants, existsSync, lstatSync, statSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, readdirSync, realpathSync, renameSync, symlinkSync, unlinkSync, writeFileSync, chmodSync, copyFileSync, rmSync, openSync, closeSync, fstatSync, ftruncateSync, writeSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
@@ -982,6 +982,7 @@ export const SOUL_COMPOSED_MARKER = "Composed by flume from roles/";
  * still preserved, and nothing outside `.scripts/` is written.
  */
 export const SCAFFOLD_SCRIPTS_ONLY_ENV = "FLUME_SCAFFOLD_SCRIPTS_ONLY";
+export const SCAFFOLD_SOUL_ONLY_ENV = "FLUME_SCAFFOLD_SOUL_ONLY";
 
 /** The `## ` headings every generation of the three renderers emitted. */
 const SOUL_RENDERED_SPINE = ["## Identity", "## Tone", "## Role-specific behavior"];
@@ -1300,6 +1301,94 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
   return { roles, blockers };
 }
 
+
+function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleResult {
+  const selection = managedHermesScaffoldRoles(ctx);
+  const details = ["soul-only: full scaffold parity was not checked or changed"];
+  const changedFiles: string[] = [];
+  if (selection.blockers.length || !selection.roles.length) {
+    return { id: finding.id, title: finding.title, status: "blocked", summary: "No safe provisioned scaffold selection", changedFiles, details: [...details, ...selection.blockers] };
+  }
+  const plans: { path: string; before: string; text: string; dev: number; ino: number }[] = [];
+  const preserved: string[] = [];
+  const absent: string[] = [];
+  try {
+    for (const role of selection.roles) {
+      const prefix = role.agentId || role.role;
+      if (!ROLE_FILE_NAME.test(role.role) || !existsSync(join(soulRolesDir(ctx.pjanglerRoot), `${role.role}.md`))) throw new Error(`${prefix}: role definition is missing or invalid`);
+      if (role.identity.state === "invalid") throw new Error(`${prefix}: invalid identity: ${role.identity.reason}`);
+      const rel = relative(resolve(ctx.repoRoot), resolve(role.roleDir));
+      if (!rel || rel === ".." || rel.startsWith(`..${sep}`)) throw new Error(`${prefix}: unsafe role path`);
+      let current = resolve(ctx.repoRoot);
+      for (const part of ["", ...rel.split(sep)]) {
+        current = join(current, part);
+        const stat = lstatSync(current);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`${prefix}: unsafe parent ${current}`);
+      }
+      const { tracked, runtime } = soulPaths(role);
+      const runtimeDir = dirname(runtime);
+      try {
+        const stat = lstatSync(runtimeDir);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`${prefix}: unsafe runtime parent ${runtimeDir}`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      const entries: { path: string; before: string; dev: number; ino: number }[] = [];
+      for (const path of [tracked, runtime]) {
+        let stat;
+        try { stat = lstatSync(path); }
+        catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") { absent.push(`${prefix}: absent ${path} preserved`); continue; }
+          throw error;
+        }
+        if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) throw new Error(`${prefix}: unsafe SOUL target ${path}`);
+        const before = readFileSync(path, "utf8");
+        if (!soulIsReplaceable(before)) preserved.push(`${prefix}: authored SOUL preserved: ${path}`);
+        entries.push({ path, before, dev: stat.dev, ino: stat.ino });
+      }
+      if (entries.some(entry => !soulIsReplaceable(entry.before))) continue;
+      try {
+        const deployed = entries.find(entry => entry.path === runtime)?.before ?? entries.find(entry => entry.path === tracked)?.before ?? null;
+        const composed = composeSoul(ctx.pjanglerRoot, soulIdentityOf(role), deployed);
+        details.push(`${prefix}: composed from roles/${basename(composed.source)} (tone ${composed.tone.key}, ${composed.tone.origin})`);
+        for (const entry of entries) if (entry.before !== composed.text) plans.push({ ...entry, text: composed.text });
+      } catch (error) {
+        if (error instanceof RetiredRoleError) preserved.push(`${prefix}: retired role ${error.role}; SOULs preserved`);
+        else throw error;
+      }
+    }
+    // Authored and retired personas block the whole selection, including any
+    // otherwise eligible copy; missing copies are reported but never seeded.
+    if (preserved.length) return { id: finding.id, title: finding.title, status: "partial", summary: "SOUL-only preflight preserved exceptions; no files changed", changedFiles, details: [...details, ...absent, ...preserved] };
+    details.push(...absent);
+    if (ctx.dryRun) changedFiles.push(...plans.map(plan => plan.path));
+    else for (const plan of plans) {
+      // Revalidate immediately before opening and use O_NOFOLLOW; writes retain
+      // the inode and permissions, so profile links pointing to it remain intact.
+      let current = resolve(ctx.repoRoot);
+      const rel = relative(current, dirname(plan.path));
+      for (const part of ["", ...rel.split(sep)]) {
+        current = join(current, part);
+        const stat = lstatSync(current);
+        if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error(`unsafe parent at write: ${current}`);
+      }
+      const fd = openSync(plan.path, fsConstants.O_RDWR | fsConstants.O_NOFOLLOW);
+      try {
+        const stat = fstatSync(fd);
+        if (!stat.isFile() || stat.nlink !== 1 || stat.dev !== plan.dev || stat.ino !== plan.ino || readFileSync(fd, "utf8") !== plan.before) throw new Error(`SOUL changed since preflight: ${plan.path}`);
+        // Record the path before the first mutation, including interrupted writes.
+        changedFiles.push(plan.path);
+        ftruncateSync(fd, 0);
+        const bytes = Buffer.from(plan.text);
+        let offset = 0;
+        while (offset < bytes.length) offset += writeSync(fd, bytes, offset, bytes.length - offset, offset);
+      } finally { closeSync(fd); }
+    }
+  } catch (error) {
+    return { id: finding.id, title: finding.title, status: changedFiles.length ? "partial" : "blocked", summary: changedFiles.length ? "SOUL-only interrupted after changes" : "SOUL-only preflight refused", changedFiles, details: [...details, error instanceof Error ? error.message : String(error)] };
+  }
+  return { id: finding.id, title: finding.title, status: changedFiles.length ? "applied" : "noop", summary: changedFiles.length ? "SOUL-only composition planned or applied; full scaffold parity not assessed" : "SOUL-only: no changes required; full scaffold parity not assessed", changedFiles, details };
+}
 
 function renderSentinelPrompt(role: RoleMeta, templateRoleDir: string): string {
   return renderScaffoldAsset(templateRoleDir, join(".scripts", "sentinel.prompt.md.jinja"), sentinelPromptInputs(role));
@@ -3147,6 +3236,10 @@ return [
     id: "hermes.pm-scaffold",
     title: "Hermes orchestrator scaffold parity",
     audit: (ctx) => {
+      if (process.env[SCAFFOLD_SOUL_ONLY_ENV] === "1") {
+        const result = soulOnlyMigration({ ...ctx, dryRun: true }, { id: "hermes.pm-scaffold", title: "Hermes orchestrator scaffold parity", status: "fail", summary: "SOUL-only preflight", details: [], fixable: true });
+        return { id: result.id, title: result.title, status: result.status === "noop" ? "pass" : "fail", summary: result.summary, details: result.details, fixable: result.status !== "blocked" };
+      }
       const selection = managedHermesScaffoldRoles(ctx);
       if (selection.roles.length === 0 && selection.blockers.length === 0) {
         return { id: "hermes.pm-scaffold", title: "Hermes orchestrator scaffold parity", status: "skip", summary: "No provisioned pm or director role present", details: [], fixable: false };
@@ -3213,6 +3306,7 @@ return [
       };
     },
     migrate: (ctx, finding) => {
+      if (process.env[SCAFFOLD_SOUL_ONLY_ENV] === "1") return soulOnlyMigration(ctx, finding);
       const selection = managedHermesScaffoldRoles(ctx);
       const changedFiles: string[] = [];
       const details: string[] = [];
