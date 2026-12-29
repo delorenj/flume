@@ -148,11 +148,23 @@ personas:
     title: Roblox 3D Avatar Artist & Technical Creator
   steve-jobs:
     title: "Director of Product Monetization & Creative Product Engineering"
-    expertise: [ monetization-register, product-strategy, pricing-hypotheses, demand-validation, creative-product-concepts ]
+    expertise:
+      [
+        monetization-register,
+        product-strategy,
+        pricing-hypotheses,
+        demand-validation,
+        creative-product-concepts
+      ]
 
   arnold-communications:
     title: "Director of Communications"
     expertise: [ internal-communications, developer-journal, pm-rollups, asks-ledger ]
+  skrillex:
+    title: Master of MIDI
+  glowdial-pm:
+    title: "Glowdial Project Manager — Captain Compass (synthetic)"
+    expertise: [ parent-controlled-tv, product-triage, child-safety, lawful-playback, evidence-gates ]
 
 # Departments, in display order. manager + members are agent_ids. A manager is
 # rendered first inside its department; members follow in the order listed.
@@ -163,7 +175,7 @@ departments:
     name: "Founder's Office — Portfolio & Ventures"
     order: 0
     manager: joe-pesci
-    members: []
+    members: [ skrillex ]
 
   # Jarad's personal office: peer advisor, not Joe's subordinate or AAI staff.
   - id: jarad-personal-office
@@ -250,6 +262,7 @@ departments:
       - green-in-between-pm # "a better game of pool"
       - pile-of-dumb-things-pm # tower-of-lost-things, a toddler game
       - idealscenario-pm # story discovery for TruthOrDarePics.com
+      - glowdial-pm # single-household, parent-controlled TV; planning and safety gates remain unresolved
       - bluey
       - steve-jobs
 
