@@ -24,9 +24,8 @@ const copier=tool('copier'),python='/usr/bin/python3';
 const names=dir=>readdirSync(dir).filter(n=>!n.startsWith('.')).sort();
 const models=[
   'automaticai/personal/sol-6.1','automaticai/personal/sol','automaticai/personal/astra',
-  'automaticai/personal/claude-opus-5.5','automaticai/intelliforia/claude-opus-5.5',
-  'automaticai/personal/claude-sonnet-5.5','automaticai/intelliforia/claude-sonnet-5.5',
-  'automaticai/personal/kimi-k3','automaticai/personal/kimi-k3s','automaticai/personal/kimi-2.8',
+  'automaticai/personal/claude-opus-5.5',
+  'automaticai/personal/claude-sonnet-5.5',
   'automaticai/personal/glm-5.3','automaticai/personal/glm-5.3-flash',
 ];
 let count=0;
@@ -62,7 +61,7 @@ async function fixture(label,skills) {
   // Step 10 starts with a different selection. The declaration must replace it.
   writeFileSync(join(repo,'.agents/skills.json'),JSON.stringify({set:'ops-set',inherit_global:true}));
   writeFileSync(join(repo,'.project.json'),JSON.stringify({name:'demo',project_dir:repo,ticket_provider:{type:'plane',state:'deferred'},agents:{},fixture:'preserve'}));
-  const model='automaticai/personal/kimi-2.8';
+  const model='automaticai/personal/glm-5.3-flash';
   writeFileSync(join(hermes,'config.yaml'),YAML.stringify({
     model:{provider:'automaticai',default:model},
     providers:{automaticai:{api:'https://api.automaticai.io/v1',key_env:'AUTOMATICAI_GATEWAY_KEY',models,extra_body:{reasoning_effort:'high'}}},

@@ -120,9 +120,7 @@ const DEFAULT_GATEWAY_MODELS = [
   "automaticai/personal/sol",
   "automaticai/personal/astra",
   "automaticai/personal/claude-opus-5.5",
-  "automaticai/intelliforia/claude-opus-5.5",
   "automaticai/personal/claude-sonnet-5.5",
-  "automaticai/intelliforia/claude-sonnet-5.5",
   "automaticai/personal/glm-5.3",
   "automaticai/personal/glm-5.3-flash",
 ] as const;

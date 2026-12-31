@@ -125,9 +125,8 @@ lanes:
       label: "AutomaticAI",
       models: [
         "automaticai/personal/sol-6.1", "automaticai/personal/sol", "automaticai/personal/astra",
-        "automaticai/personal/claude-opus-5.5", "automaticai/intelliforia/claude-opus-5.5",
-        "automaticai/personal/claude-sonnet-5.5", "automaticai/intelliforia/claude-sonnet-5.5",
-        "automaticai/personal/kimi-k3", "automaticai/personal/kimi-k3s", "automaticai/personal/kimi-2.8",
+        "automaticai/personal/claude-opus-5.5",
+        "automaticai/personal/claude-sonnet-5.5",
         "automaticai/personal/glm-5.3", "automaticai/personal/glm-5.3-flash",
       ],
     },
@@ -280,7 +279,7 @@ function routing(fleet, env) {
 }
 
 {
-  const firstHost = gatewayConfig({ provider: "automaticai", host: "api.automaticai.io", models: [...DEFAULT_GATEWAY_POLICY.models], defaultModel: "automaticai/personal/kimi-2.8" });
+  const firstHost = gatewayConfig({ provider: "automaticai", host: "api.automaticai.io", models: [...DEFAULT_GATEWAY_POLICY.models], defaultModel: "automaticai/personal/glm-5.3-flash" });
   const fleet = makeFleet(firstHost);
   const control = routing(fleet, NONE);
   assert.equal(control.status, "pass", `no overlay: the first host's config passes exactly as before:\n${control.text}`);
@@ -329,7 +328,7 @@ function routing(fleet, env) {
 
 // C. A broken overlay is a failure with a reason, never the defaults.
 {
-  const fleet = makeFleet(gatewayConfig({ provider: "automaticai", host: "api.automaticai.io", models: [...DEFAULT_GATEWAY_POLICY.models], defaultModel: "automaticai/personal/kimi-2.8" }));
+  const fleet = makeFleet(gatewayConfig({ provider: "automaticai", host: "api.automaticai.io", models: [...DEFAULT_GATEWAY_POLICY.models], defaultModel: "automaticai/personal/glm-5.3-flash" }));
   const { home } = hostWith("version: 1\ngateway:\n  provider: automaticai\n");
   const broken = join(home, ".config", "flume", "host-overlay.yaml");
   const f = routing(fleet, { [HOST_OVERLAY_ENV]: broken });

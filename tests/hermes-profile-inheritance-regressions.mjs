@@ -73,12 +73,7 @@ const GATEWAY_MODELS = [
   "automaticai/personal/sol",
   "automaticai/personal/astra",
   "automaticai/personal/claude-opus-5.5",
-  "automaticai/intelliforia/claude-opus-5.5",
   "automaticai/personal/claude-sonnet-5.5",
-  "automaticai/intelliforia/claude-sonnet-5.5",
-  "automaticai/personal/kimi-k3",
-  "automaticai/personal/kimi-k3s",
-  "automaticai/personal/kimi-2.8",
   "automaticai/personal/glm-5.3",
   "automaticai/personal/glm-5.3-flash",
 ];
@@ -95,7 +90,7 @@ const GATEWAY_AUX = Object.fromEntries(AUX_TASKS.map((task) => [task, { provider
 const BASE_CONFIG = {
   terminal: { env_passthrough: ["PLANE_API_KEY"] },
   // The main agent calls the gateway (`hermes.gateway-routing`: all inference).
-  model: { provider: "automaticai", default: "automaticai/personal/kimi-2.8", base_url: "", api_mode: "chat_completions" },
+  model: { provider: "automaticai", default: "automaticai/personal/glm-5.3-flash", base_url: "", api_mode: "chat_completions" },
   auxiliary: { free_only: true, discovery: false, ...GATEWAY_AUX },
   moa: {
     default_preset: "default",
@@ -125,7 +120,7 @@ const BASE_CONFIG = {
   // Three entries so a delta can drop some without dropping all of them.
   plugins: { enabled: ["tts/vox", "telegram-platform", "openai-codex"] },
   // An OBJECT-valued list, the shape real deltas carry for providers.
-  fallback_providers: [{ model: "automaticai/personal/kimi-2.8", provider: "automaticai" }],
+  fallback_providers: [{ model: "automaticai/personal/glm-5.3-flash", provider: "automaticai" }],
   // What a Bloodbank-dispatched PM turn gets. Without it Hermes resolves the
   // platform to a nonexistent "hermes-bloodbank" toolset (MCP tools only).
   platform_toolsets: {
@@ -141,13 +136,13 @@ const BASE_CONFIG = {
       name: "AutomaticAI",
       api: "https://api.automaticai.io/v1",
       key_env: "AUTOMATICAI_GATEWAY_KEY",
-      default_model: "automaticai/personal/kimi-2.8",
+      default_model: "automaticai/personal/glm-5.3-flash",
       api_mode: "chat_completions",
       extra_body: { reasoning_effort: "high" },
       models: GATEWAY_MODELS,
     },
   },
-  delegation: { provider: "automaticai", model: "automaticai/personal/kimi-2.8", base_url: "", api_key: "", api_mode: "", reasoning_effort: "high" },
+  delegation: { provider: "automaticai", model: "automaticai/personal/glm-5.3-flash", base_url: "", api_key: "", api_mode: "", reasoning_effort: "high" },
   secrets: { onepassword: { enabled: true, env: { AUTOMATICAI_GATEWAY_KEY: "op://vault/tokens/hermes-fleet-workers" } } },
 };
 
@@ -364,7 +359,7 @@ const { repo } = makeRepo();
 //     a false positive in exactly the place the rule is most likely believed.
 {
   const out = audit(repo, makeFleet({
-    delta: { fallback_providers: [{ provider: "automaticai", model: "automaticai/personal/kimi-2.8" }] },
+    delta: { fallback_providers: [{ provider: "automaticai", model: "automaticai/personal/glm-5.3-flash" }] },
   }));
   assert.doesNotMatch(out, /fallback_providers drops/,
     "entry identity must ignore object key order");
@@ -539,7 +534,7 @@ for (const role of ["director", "em", "hr-director", "director-of-communications
   assert.match(out, /providers\.automaticai has no key_env, so no key reaches the gateway/, "a provider with no key_env has no key");
 }
 {
-  const legacyCatalog = { ...BASE_CONFIG.providers.automaticai, models: ["automaticai/personal/kimi-2.8", "automaticai/personal/kimi-k3"] };
+  const legacyCatalog = { ...BASE_CONFIG.providers.automaticai, models: ["automaticai/personal/glm-5.3-flash", "automaticai/personal/glm-5.3"] };
   const out = audit(repo, makeFleet({ overrides: { providers: { automaticai: legacyCatalog } } }));
   assert.match(out, /providers\.automaticai\.models omits automaticai\/personal\/sol-6\.1/,
     "the legacy two-model Hermes catalog must be reported as incomplete");
@@ -750,7 +745,7 @@ const withoutKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter((
     ...GATEWAY_AUX,
     free_only: true,
     title_generation: { enabled: false, provider: "openrouter", model: "x/y" },
-    curator: { provider: "custom:automaticai", model: "automaticai/personal/kimi-k3" },
+    curator: { provider: "custom:automaticai", model: "automaticai/personal/glm-5.3" },
     web_extract: { provider: "automaticai", model: "automaticai/personal/glm-5.3-flash", base_url: "https://openrouter.ai/api/v1" },
     approval: { provider: "automaticai", model: "deepseek/deepseek-v4-flash" },
   };
@@ -844,7 +839,7 @@ const withoutKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter((
       provider: "automaticai",
       model: "automaticai/personal/glm-5.3-flash",
       fallback_chain: [
-        { provider: "automaticai", model: "automaticai/personal/kimi-2.8" },
+        { provider: "automaticai", model: "automaticai/personal/glm-5.3-flash" },
         { provider: "gemini", model: "gemini-3.6-flash" },
         { provider: "automaticai", model: "automaticai/personal/sol", base_url: "https://openrouter.ai/api/v1?key=sk-leaky" },
         { provider: "openrouter" },

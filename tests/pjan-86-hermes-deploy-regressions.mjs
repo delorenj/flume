@@ -962,17 +962,17 @@ exit 1
     writeFileSync(join(declarations, "roles", "dev.md"), "---\nrole: dev\n---\nDevelopment contributor.\n");
     writeFileSync(join(repo, ".project.json"), JSON.stringify({ project_name: "verified-repo", repo_path: repo, ticket_provider: { type: "plane", state: "linked" }, agents: {} }));
     writeFileSync(join(repo, ".agents", "skills.json"), JSON.stringify({ inherit_global: false }));
-    const model = "automaticai/personal/kimi-2.8";
+    const model = "automaticai/personal/glm-5.3-flash";
     const base = {
       model: { provider: "automaticai", default: model },
       auxiliary: { free_only: true, discovery: false },
       moa: { presets: { default: { enabled: false } } },
       providers: { automaticai: { api: "https://api.automaticai.io/v1", key_env: "AUTOMATICAI_GATEWAY_KEY", extra_body: { reasoning_effort: "high" }, models: [
         "automaticai/personal/sol-6.1", "automaticai/personal/sol", "automaticai/personal/astra",
-        "automaticai/personal/claude-opus-5.5", "automaticai/intelliforia/claude-opus-5.5",
-        "automaticai/personal/claude-sonnet-5.5", "automaticai/intelliforia/claude-sonnet-5.5",
-        "automaticai/personal/kimi-k3", "automaticai/personal/kimi-k3s", model,
-        "automaticai/personal/glm-5.3", "automaticai/personal/glm-5.3-flash",
+        "automaticai/personal/claude-opus-5.5",
+        "automaticai/personal/claude-sonnet-5.5",
+        model,
+        "automaticai/personal/glm-5.3",
       ] } },
       delegation: { provider: "automaticai", model },
       secrets: { onepassword: { enabled: true, env: { AUTOMATICAI_GATEWAY_KEY: "op://fixture/gateway/credential" } } },

@@ -11,9 +11,8 @@ const template=join(root,'templates/hermes-agent');
 const work=mkdtempSync(join(process.env.TMPDIR,'flume45-hire-'));
 const models=[
   'automaticai/personal/sol-6.1','automaticai/personal/sol','automaticai/personal/astra',
-  'automaticai/personal/claude-opus-5.5','automaticai/intelliforia/claude-opus-5.5',
-  'automaticai/personal/claude-sonnet-5.5','automaticai/intelliforia/claude-sonnet-5.5',
-  'automaticai/personal/kimi-k3','automaticai/personal/kimi-k3s','automaticai/personal/kimi-2.8',
+  'automaticai/personal/claude-opus-5.5',
+  'automaticai/personal/claude-sonnet-5.5',
   'automaticai/personal/glm-5.3','automaticai/personal/glm-5.3-flash',
 ];
 const copierLookup=spawnSync('which',['copier'],{encoding:'utf8'});
@@ -42,9 +41,9 @@ async function fixture(label,shape,extra={}) {
   if(shape==='empty') manifest.agents={};
   writeFileSync(join(repo,'.project.json'),JSON.stringify(manifest,null,2)+'\n');
   writeFileSync(join(hermes,'config.yaml'),YAML.stringify({
-    model:{provider:'automaticai',default:'automaticai/personal/kimi-2.8'},
+    model:{provider:'automaticai',default:'automaticai/personal/glm-5.3-flash'},
     providers:{automaticai:{api:'https://api.automaticai.io/v1',key_env:'AUTOMATICAI_GATEWAY_KEY',models,extra_body:{reasoning_effort:'high'}}},
-    delegation:{provider:'automaticai',model:'automaticai/personal/kimi-2.8'},auxiliary:{free_only:true,discovery:false},moa:{presets:{default:{enabled:false}}},
+    delegation:{provider:'automaticai',model:'automaticai/personal/glm-5.3-flash'},auxiliary:{free_only:true,discovery:false},moa:{presets:{default:{enabled:false}}},
     memory:{provider:'hindsight'},hooks:Object.fromEntries(['on_session_start','on_session_end','pre_tool_call','post_tool_call'].map(e=>[e,[{command:`${join(home,'.agents/hooks/bb-hook')} --cli hermes --native ${e}`}]])),skills:{external_dirs:[join(home,'.agents/skills')]},platform_toolsets:{bloodbank:['delegation','terminal','file','skills','web']},
     // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
     terminal:{env_passthrough:['PLANE_API_KEY']},

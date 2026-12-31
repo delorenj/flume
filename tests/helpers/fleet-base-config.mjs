@@ -47,17 +47,12 @@ export function fleetBaseConfig(homeDir) {
     "automaticai/personal/sol",
     "automaticai/personal/astra",
     "automaticai/personal/claude-opus-5.5",
-    "automaticai/intelliforia/claude-opus-5.5",
     "automaticai/personal/claude-sonnet-5.5",
-    "automaticai/intelliforia/claude-sonnet-5.5",
-    "automaticai/personal/kimi-k3",
-    "automaticai/personal/kimi-k3s",
-    "automaticai/personal/kimi-2.8",
     "automaticai/personal/glm-5.3",
     "automaticai/personal/glm-5.3-flash",
   ];
   return {
-    model: { provider: "automaticai", default: "automaticai/personal/kimi-2.8", base_url: "", api_mode: "chat_completions" },
+    model: { provider: "automaticai", default: "automaticai/personal/glm-5.3-flash", base_url: "", api_mode: "chat_completions" },
     // The owner's design: only vision is pinned; every other helper is absent
     // ("auto") and follows the gateway main model, with both fall-through lanes
     // closed (free_only: no paid OpenRouter backup; discovery: false, the fork key
@@ -94,13 +89,13 @@ export function fleetBaseConfig(homeDir) {
         name: "AutomaticAI",
         api: "https://api.automaticai.io/v1",
         key_env: "AUTOMATICAI_GATEWAY_KEY",
-        default_model: "automaticai/personal/kimi-2.8",
+        default_model: "automaticai/personal/glm-5.3-flash",
         api_mode: "chat_completions",
         extra_body: { reasoning_effort: "high" },
         models: gatewayModels,
       },
     },
-    delegation: { provider: "automaticai", model: "automaticai/personal/kimi-2.8", base_url: "", api_key: "", api_mode: "", reasoning_effort: "high" },
+    delegation: { provider: "automaticai", model: "automaticai/personal/glm-5.3-flash", base_url: "", api_key: "", api_mode: "", reasoning_effort: "high" },
     secrets: { onepassword: { enabled: true, env: { AUTOMATICAI_GATEWAY_KEY: "op://vault/tokens/hermes-fleet-workers" } } },
   };
 }

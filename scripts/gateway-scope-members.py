@@ -14,7 +14,7 @@ Dry run by default. --apply writes. Idempotent: a consumer already carrying ever
 Never prints a key.
 
   python3 gateway-scope-members.py --add automaticai/personal/claude-sonnet-5.5 \
-      automaticai/intelliforia/claude-sonnet-5.5            # dry run
+      automaticai/personal/claude-sonnet-5.6                # dry run
   ... --apply
 """
 from __future__ import annotations
