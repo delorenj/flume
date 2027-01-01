@@ -177,6 +177,42 @@ try {
     assert.equal(audit(f)['org.identity-conflict'].status,'fail','two in service');
   });
 
+  // FLUME-78. The PM owns the repository and its board; who else works there is not a second owner, until two of them
+  // hold one post.
+  await check('an advisory hire and a boardless director share the PM\'s repository; a second owner or a second of either does not',()=>{
+    const plane={workspace:'ws',project_id:'board-1',identifier:'DEMO'};
+    const conflicts=()=>{const rule=audit(f)['org.identity-conflict'];return rule.details.filter(line=>/is claimed by/.test(line));};
+    const put=(id,role,change={})=>editRegistry(f,doc=>{
+      const pm=doc.toJS().agents['demo-pm'];
+      const next={...pm,role,profile_name:id,bloodbank:{...pm.bloodbank,enabled:true,target_agent_id:id},plane,...change};
+      for(const key of Object.keys(next)) if(next[key]===undefined) delete next[key];
+      doc.setIn(['agents',id],next);
+    });
+    editRegistry(f,doc=>{doc.deleteIn(['agents','former-pm']);doc.setIn(['agents','demo-pm','plane'],plane);});
+    const advisory={board_scope:'advisory',plane:{workspace:'ws',identifier:'DEMO'}};
+    put('demo-art-director','art-director',advisory);
+    put('demo-director','director',{plane:undefined});
+    assert.deepEqual(conflicts(),[]);
+
+    // Advisory in name only: the row still carries the board, so the board has two owners.
+    put('demo-art-director','art-director',{...advisory,plane});
+    assert.ok(conflicts().some(line=>/plane\.identifier DEMO is claimed by demo-art-director, demo-pm$/.test(line)),JSON.stringify(conflicts()));
+    // Not advisory, and no board project on the row: still read as an owner.
+    put('demo-art-director','art-director',{plane:advisory.plane});
+    assert.ok(conflicts().some(line=>/\.repo demo is claimed by demo-art-director, demo-pm$/.test(line)),JSON.stringify(conflicts()));
+
+    // Two of one role are a duplicate, whatever they say about the board, and only those two are named.
+    put('demo-art-director','art-director',advisory);
+    put('demo-art-director-2','art-director',advisory);
+    assert.ok(conflicts().some(line=>/\.repo demo is claimed by demo-art-director, demo-art-director-2$/.test(line)),JSON.stringify(conflicts()));
+    // What is one employee's alone stays so: a profile and a Bloodbank target are never shared.
+    put('demo-art-director-2','reviewer',{...advisory,profile_name:'demo-pm',bloodbank:{enabled:true,gateway_scope:'fleet',target_agent_id:'demo-pm'}});
+    const names=conflicts();
+    assert.equal(names.length,2,JSON.stringify(names));
+    assert.ok(names.some(line=>/profile_name demo-pm is claimed by demo-art-director-2, demo-pm$/.test(line)),JSON.stringify(names));
+    assert.ok(names.some(line=>/target_agent_id demo-pm is claimed by demo-art-director-2, demo-pm$/.test(line)),JSON.stringify(names));
+  });
+
   await check('converting an em desk to pm with the documented steps needs no hand edit of the registry',async()=>{
     const g=await hired('conversion',null);
     const clean=audit(g);

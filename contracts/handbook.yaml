@@ -511,7 +511,7 @@ classifications:
           - project-registry
         participants:
           - tolt
-          - tower-of-dumb-things
+          - tower-of-lost-things
           - lost-things-forge
       - id: tolt-shared-identifier
         kind: shared-board
@@ -526,8 +526,22 @@ classifications:
           - project-registry
         participants:
           - tolt
-          - tower-of-dumb-things
+          - tower-of-lost-things
           - lost-things-forge
+      - id: tolt-shared-board-desks
+        kind: shared-board
+        owner: operator
+        source: agents.{agent_id}.plane.identifier
+        lifecycle_state: intentionally-unmanaged
+        rationale: >
+          The two PMs on the shared TOLT board: tolt-pm takes repo:game and
+          repo:tolt, lost-things-forge-pm takes repo:forge, as their registry
+          rows say in plane.scope_label. Same operator ruling, 2026-11-02.
+        policy_domains:
+          - hermes-registry
+        participants:
+          - lost-things-forge-pm
+          - tolt-pm
       - id: tolt-shared-agent-identifier
         kind: shared-board
         owner: operator

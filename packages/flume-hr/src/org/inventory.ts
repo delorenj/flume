@@ -1245,6 +1245,8 @@ interface ConflictInput {
   rows: FleetInventoryRow[];
   /** Employees `flume retire` took out of service (`isRetiredRow` on the raw row). */
   retired?: ReadonlySet<string>;
+  /** Employees whose row declares `board_scope: advisory`: on the board to read and file, never to own it. */
+  advisory?: ReadonlySet<string>;
   projects: ProjectIndexEntry[];
   duplicateProjectKeys: string[];
   authority: FleetAuthorityIndex;
@@ -1355,17 +1357,37 @@ export function matchException(group: FleetConflictGroup, contract: FleetContrac
   return null;
 }
 
+/** The post that owns a repository, its project and its board. One employee at a time holds it. */
+const OWNER_POST = "owner";
+
+/**
+ * The posts this employee holds in its repository.
+ *
+ * A repository may employ more than one person: a PM who owns the board, an advisory art director, a portfolio
+ * director with no board of its own. They share the repository, project and identifier by design. What two of them
+ * may not share is a POST: the same role twice, or the ownership twice. An advisory declaration gives up ownership
+ * only while it is true, so a row that says advisory and still carries a board claim owns like any other. A row
+ * that names no role is read as an owner: nothing about it says it is anybody else.
+ */
+function postsHeld(row: FleetInventoryRow, advisory: boolean): string[] {
+  const role = nonEmptyString(row.role.value);
+  const board = row.board.value;
+  const owns = role === null || Boolean(board?.project_id) || (!advisory && board !== null);
+  return [...(role === null ? [] : [`role:${role}`]), ...(owns ? [OWNER_POST] : [])];
+}
+
 export function detectConflicts(input: ConflictInput): FleetConflictGroup[] {
-  const buckets = new Map<string, { dimension: Dimension; value: string; participants: Set<string> }>();
+  // `posts` is who claims the value under which post; "" is the one post of a value nobody may share at all.
+  const buckets = new Map<string, { dimension: Dimension; value: string; posts: Map<string, Set<string>> }>();
   const hostUnit = hostGatewayUnitFrom(input.contract);
 
-  const claim = (dimension: Dimension, rawValue: unknown, participant: string): void => {
+  const claim = (dimension: Dimension, rawValue: unknown, participant: string, posts: readonly string[] = [""]): void => {
     const value = nonEmptyString(rawValue);
     if (value === null) return;
     const normalized = value.normalize("NFC").trim();
     const id = conflictGroupId(dimension.field, normalized);
-    const bucket = buckets.get(id) ?? { dimension, value: normalized, participants: new Set<string>() };
-    bucket.participants.add(participant);
+    const bucket = buckets.get(id) ?? { dimension, value: normalized, posts: new Map<string, Set<string>>() };
+    for (const post of posts) bucket.posts.set(post, (bucket.posts.get(post) ?? new Set<string>()).add(participant));
     buckets.set(id, bucket);
   };
 
@@ -1386,22 +1408,23 @@ export function detectConflicts(input: ConflictInput): FleetConflictGroup[] {
     // design, and reporting the pair as a conflict asked for a repair that was already made. What the row still
     // owns is its names, which a live row must not reuse.
     const serving = !input.retired?.has(agentId);
-    if (serving) claim(DIMENSIONS.repo, row.repo.value, agentId);
+    const posts = postsHeld(row, input.advisory?.has(agentId) ?? false);
+    if (serving) claim(DIMENSIONS.repo, row.repo.value, agentId, posts);
     // Lexically normalized, so two spellings of one repository ("/x/y",
     // "/x/y/" and "/x/y/../y") are one claim rather than three innocent-looking
     // ones. NOT `resolve()`: the declared value is already home-redacted, and
     // resolving a "~/..." string would silently prefix it with the working
     // directory. Not `realpath` either -- following a link is what this command
     // must never do.
-    if (serving) claim(DIMENSIONS.projectPath, normalizePathValue(row.paths.project_path?.declared), agentId);
+    if (serving) claim(DIMENSIONS.projectPath, normalizePathValue(row.paths.project_path?.declared), agentId, posts);
     claim(DIMENSIONS.stableIdentity, row.identity.value, agentId);
     claim(DIMENSIONS.profileName, row.profile_name.value, agentId);
-    if (serving) claim(DIMENSIONS.boardIdentifier, row.board.value?.identifier ?? null, agentId);
+    if (serving) claim(DIMENSIONS.boardIdentifier, row.board.value?.identifier ?? null, agentId, posts);
     claim(DIMENSIONS.bloodbankTarget, row.bloodbank_target.value, agentId);
     // Under the host model the shared unit is one name for every row BY DESIGN; a conflict on it
     // would be a 33-way false group. Only a unit the contract does not declare shared can conflict.
     if (serving && row.gateway_unit.value !== hostUnit) claim(DIMENSIONS.gatewayUnit, row.gateway_unit.value, agentId);
-    if (serving) claim(DIMENSIONS.projectId, row.project_id.value, agentId);
+    if (serving) claim(DIMENSIONS.projectId, row.project_id.value, agentId, posts);
   }
 
   for (const project of input.projects) {
@@ -1421,13 +1444,14 @@ export function detectConflicts(input: ConflictInput): FleetConflictGroup[] {
 
   const groups: FleetConflictGroup[] = [];
   for (const [id, bucket] of buckets) {
-    if (bucket.participants.size < 2) continue;
+    const participants = new Set([...bucket.posts.values()].filter((holders) => holders.size > 1).flatMap((holders) => [...holders]));
+    if (participants.size < 2) continue;
     groups.push({
       id,
       field: bucket.dimension.field,
       dimension: bucket.dimension.key,
       value: shownPath(bucket.value),
-      participants: [...bucket.participants].sort((a, b) => (a < b ? -1 : 1)),
+      participants: [...participants].sort((a, b) => (a < b ? -1 : 1)),
       participant_kind: bucket.dimension.kind,
       owners: [input.authority.ownerOf(bucket.dimension.field)].filter((owner): owner is string => owner !== null),
       permitted: false,
@@ -1726,6 +1750,7 @@ export function collectFleetInventory(options: FleetInventoryOptions = {}): Flee
   const conflicts = detectConflicts({
     rows: allRows,
     retired: new Set(agentRaw.entries.filter((entry) => isRetiredRow(entry.value)).map((entry) => entry.key)),
+    advisory: new Set(agentRaw.entries.filter((entry) => isRecord(entry.value) && entry.value.board_scope === "advisory").map((entry) => entry.key)),
     projects,
     duplicateProjectKeys: projectRaw.duplicateKeys,
     authority,
