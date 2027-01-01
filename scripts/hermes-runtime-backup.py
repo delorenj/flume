@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import datetime as dt
 import fcntl
 import fnmatch
@@ -12,6 +13,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import shutil
 import sqlite3
 import stat
@@ -422,7 +424,32 @@ def validate_link_graph(links):
                 pending = links[candidate].split("/") + pending
 
 
-def extract_verified(archive: Path, destination: Path):
+@contextlib.contextmanager
+def extraction_parent(root_fd, name):
+    """Open only directories beneath the pinned private extraction root."""
+    parts = PurePosixPath(name).parts
+    fd = os.dup(root_fd)
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, DIR_FLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd, parts[-1]
+    finally:
+        os.close(fd)
+
+
+def extract_verified(archive: Path, destination):
+    # Callers may supply a pinned directory fd. Path callers are verification
+    # workspaces; open them before any extraction and never re-resolve them.
+    root_fd = os.dup(destination) if isinstance(destination, int) else checked_dir(destination)
+    try:
+        return _extract_verified(archive, root_fd)
+    finally:
+        os.close(root_fd)
+
+
+def _extract_verified(archive: Path, root_fd: int):
     sha_file = Path(str(archive) + ".sha256")
     try:
         expected = sha_file.read_text().split()[0]
@@ -482,30 +509,54 @@ def extract_verified(archive: Path, destination: Path):
         for name in sorted(dirs | {"employees"}, key=lambda n: len(Path(n).parts)):
             if not members[name].isdir():
                 raise BackupError("archive directory differs from recovery manifest")
-            (destination / name).mkdir(mode=0o700, parents=True, exist_ok=True)
+            with extraction_parent(root_fd, name) as (parent, leaf):
+                os.mkdir(leaf, 0o700, dir_fd=parent)
         for name, record in files.items():
             member = members[name]
             if not member.isfile():
                 raise BackupError("archive file differs from recovery manifest")
-            target = destination / name
             source = tar.extractfile(member)
             if source is None:
                 raise BackupError("archive file is unreadable")
-            with source, target.open("xb") as out:
-                shutil.copyfileobj(source, out)
             mode = record.get("mode", 0o600)  # schema v1 archives predate mode metadata
             if type(mode) is not int or mode < 0 or mode & ~0o700:
                 raise BackupError(f"unsafe restored file mode: {name}")
-            target.chmod(mode)
-            if digest(target) != record["sha256"]:
-                raise BackupError(f"restored file hash mismatch: {name}")
-            if record["kind"] == "sqlite":
-                with contextlib.closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as conn:
-                    if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                        raise BackupError(f"restored database integrity failed: {name}")
-        atomic_json(destination / "manifest.json", manifest)
+            with extraction_parent(root_fd, name) as (parent, leaf):
+                fd = os.open(leaf, os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC,
+                             0o600, dir_fd=parent)
+                with source, os.fdopen(fd, "w+b") as out:
+                    shutil.copyfileobj(source, out)
+                    out.flush()
+                    out.seek(0)
+                    h = hashlib.sha256()
+                    for chunk in iter(lambda: out.read(1024 * 1024), b""):
+                        h.update(chunk)
+                    if h.hexdigest() != record["sha256"]:
+                        raise BackupError(f"restored file hash mismatch: {name}")
+                    if record["kind"] == "sqlite":
+                        # SQLite may reopen pathnames; deserialize only the private
+                        # restored bytes so integrity checking needs no filesystem path.
+                        out.seek(0)
+                        with contextlib.closing(sqlite3.connect(":memory:")) as conn:
+                            image = out.read()
+                            # SQLite backup can retain the WAL-format header even
+                            # though its snapshot has no WAL sidecar. In-memory
+                            # SQLite cannot open WAL mode. Normalize only the copy
+                            # used for integrity_check; archived bytes stay intact.
+                            if image[:16] == b"SQLite format 3\x00" and image[18:20] == b"\x02\x02":
+                                image = image[:18] + b"\x01\x01" + image[20:]
+                            conn.deserialize(image)
+                            if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                                raise BackupError(f"restored database integrity failed: {name}")
+                    os.fchmod(out.fileno(), mode)
+        manifest_fd = os.open("manifest.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW | os.O_CLOEXEC,
+                              0o600, dir_fd=root_fd)
+        with os.fdopen(manifest_fd, "w") as out:
+            json.dump(manifest, out, indent=2, sort_keys=True)
+            out.write("\n")
         for name, target in links.items():
-            (destination / name).symlink_to(target)
+            with extraction_parent(root_fd, name) as (parent, leaf):
+                os.symlink(target, leaf, dir_fd=parent)
     return manifest, expected
 
 
@@ -587,6 +638,86 @@ def run(args):
             return result
 
 
+def restore_archive(args):
+    destination = args.destination
+    if destination.exists() or destination.is_symlink():
+        raise BackupError("restore destination must not exist")
+    if inside(destination.resolve(), args.fleet_home.resolve()):
+        raise BackupError("restore destination must be outside the active fleet home")
+    saved_info = archived_inventory(args.archive)
+    validate_dest(destination, saved_info)
+    live_info = inventory(args) if args.registry.exists() else None
+    if live_info:
+        validate_dest(destination, live_info)
+    # Never create parents via a pathname: they must already exist and be private.
+    parent_fd = checked_dir(destination.parent)
+    work_name = None
+    work_fd = None
+    try:
+        mode = os.fstat(parent_fd)
+        if mode.st_uid != os.getuid() or mode.st_mode & 0o7777 != 0o700:
+            raise BackupError("restore parent must be owned by this user and mode 0700")
+        def check_parent():
+            fd = checked_dir(destination.parent)
+            try:
+                if not same_inode(os.fstat(fd), os.fstat(parent_fd)):
+                    raise BackupError("restore parent changed during restore")
+            finally:
+                os.close(fd)
+            actual = Path(os.readlink(f"/proc/self/fd/{parent_fd}"))
+            if (not actual.is_absolute() or actual != destination.parent or
+                    inside(actual, args.fleet_home.resolve())):
+                raise BackupError("restore parent moved or is not outside the active fleet home")
+            validate_dest(actual / destination.name, saved_info)
+            if live_info:
+                validate_dest(actual / destination.name, live_info)
+        check_parent()
+        candidate = ".restore-" + secrets.token_hex(16)
+        os.mkdir(candidate, 0o700, dir_fd=parent_fd)
+        work_name = candidate
+        work_fd = os.open(work_name, DIR_FLAGS, dir_fd=parent_fd)
+        manifest, sha = extract_verified(args.archive, work_fd)
+        check_parent()
+        check_entry(parent_fd, work_name, os.fstat(work_fd), work_name)
+        validate_dest(destination, manifest["inventory"])
+        # Linux renameat2 provides an atomic no-replace publication. Refuse when
+        # unavailable rather than replacing a concurrently created destination.
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename = getattr(libc, "renameat2", None)
+        if rename is None:
+            raise BackupError("restore requires renameat2 with RENAME_NOREPLACE")
+        rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+        rename.restype = ctypes.c_int
+        if rename(parent_fd, os.fsencode(work_name), parent_fd, os.fsencode(destination.name), 1) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(destination))
+        work_name = None
+        return manifest, sha
+    finally:
+        try:
+            if work_name is not None:
+                # Traverse only the directory we created and pinned, never a
+                # replacement at its old name. Remove the entry only if it is
+                # still that inode; a concurrent substitute is not ours.
+                if not shutil.rmtree.avoids_symlink_attacks:
+                    raise BackupError("safe descriptor-relative restore cleanup unavailable")
+                if work_fd is None:
+                    raise BackupError("restore staging directory could not be pinned; manual cleanup required")
+                check_entry(parent_fd, work_name, os.fstat(work_fd), work_name)
+                for name in os.listdir(work_fd):
+                    metadata = os.stat(name, dir_fd=work_fd, follow_symlinks=False)
+                    if stat.S_ISDIR(metadata.st_mode):
+                        shutil.rmtree(name, dir_fd=work_fd)
+                    else:
+                        os.unlink(name, dir_fd=work_fd)
+                check_entry(parent_fd, work_name, os.fstat(work_fd), work_name)
+                os.rmdir(work_name, dir_fd=parent_fd)
+        finally:
+            if work_fd is not None:
+                os.close(work_fd)
+            os.close(parent_fd)
+
+
 def parser():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--fleet-home", type=absolute, default=absolute(os.environ.get("HERMES_FLEET_HOME", "").strip() or "~/.hermes"))
@@ -618,29 +749,7 @@ def main():
             code = 0
         else:
             if args.command == "restore":
-                destination = args.destination
-                if destination.exists() or destination.is_symlink():
-                    raise BackupError("restore destination must not exist")
-                if inside(destination.resolve(), args.fleet_home.resolve()):
-                    raise BackupError("restore destination must be outside the active fleet home")
-                # Refuse overlapping placement before even creating its parent or
-                # extracting into a temporary tree beneath an active runtime.
-                validate_dest(destination, archived_inventory(args.archive))
-                if args.registry.exists():
-                    validate_dest(destination, inventory(args))
-                private_dir(destination.parent)
-                with tempfile.TemporaryDirectory(prefix=".restore-", dir=destination.parent) as working:
-                    recovered = Path(working) / "recovered"
-                    recovered.mkdir(mode=0o700)
-                    manifest, sha = extract_verified(args.archive, recovered)
-                    validate_dest(destination, manifest["inventory"])
-                    # Reserve the target without replacing even an empty existing directory.
-                    destination.mkdir(mode=0o700)
-                    try:
-                        os.rename(recovered, destination)
-                    except Exception:
-                        destination.rmdir()
-                        raise
+                manifest, sha = restore_archive(args)
             else:
                 private_dir(args.dest)
                 with tempfile.TemporaryDirectory(prefix=".verify-", dir=args.dest) as tmp:

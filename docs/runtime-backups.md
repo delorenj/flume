@@ -9,9 +9,10 @@ registration, activation or a successful scheduled backup.
 
 **PJAN-14 partial checkpoint:** inventory now records active post `state.db`
 identity and staging rejects an omitted or replaced store before archive creation
-or retention. Deterministic fixture tests cover both transitions. This is not
-independent review or proof of SQLite connection identity. The SQLite and restore
-parent boundaries below remain unresolved; this checkpoint must not be used,
+or retention. Restore uses pinned descriptor-relative extraction and cleanup,
+with no-replace publication and deterministic replacement fixtures. Both changes
+await independent review and do not prove SQLite source connection identity.
+The SQLite boundary below remains unresolved; this checkpoint must not be used,
 merged, registered or enabled for live state. The previous observed failures are
 retained as evidence, not claims that every boundary is unchanged.
 
@@ -232,7 +233,12 @@ writes normal files first, verifies hashes/SQLite, then reconstructs internal
 relative links with owner executable bits preserved. External dependencies remain
 a recorded reconstruction checklist.
 
-Use an owner-only parent **outside active sources/Git** and a nonexistent child:
+Use an existing owner-only parent **outside active sources/Git** and a nonexistent child.
+Restore requires Linux `renameat2(RENAME_NOREPLACE)`, `/proc/self/fd`, and a
+Python build with SQLite `deserialize`; it refuses publication if unavailable.
+SQLite integrity verification uses an in-memory copy of each restored database
+(and therefore needs memory proportional to its size); a WAL-format snapshot's
+header is normalized only in that verification copy, never in restored bytes:
 
 ```bash
 install -d -m 700 "$HOME/restore-drills"

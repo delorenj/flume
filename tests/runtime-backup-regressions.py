@@ -423,6 +423,77 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse((self.profile / "nested").exists())
         self.assertFalse(any(self.runtime.glob(".restore-*")))
 
+    def test_restore_parent_replacement_is_contained_and_cleaned(self):
+        self.cli("run")
+        for when in ("before-extract", "after-extract"):
+            with self.subTest(when=when):
+                parent = self.home / ("parent-" + when)
+                moved = self.home / ("moved-" + when)
+                parent.mkdir(mode=0o700)
+                outside_marker = self.runtime / ("untouched-" + when)
+                outside_marker.write_text("fixture untouched")
+                args = backup.parser().parse_args(["--fleet-home", str(self.fleet), "--registry", str(self.registry),
+                    "--dest", str(self.dest), "restore", str(self.archive), str(parent / "drill")])
+                original = backup.extract_verified
+                def swap_then_extract(archive, directory):
+                    if when == "after-extract":
+                        result = original(archive, directory)
+                    parent.rename(moved)
+                    parent.symlink_to(self.runtime, target_is_directory=True)
+                    if when == "before-extract":
+                        result = original(archive, directory)
+                    return result
+                before = sorted(p.name for p in self.runtime.iterdir())
+                with patch.object(backup, "extract_verified", side_effect=swap_then_extract):
+                    with self.assertRaises((backup.BackupError, OSError)):
+                        backup.restore_archive(args)
+                self.assertEqual(sorted(p.name for p in self.runtime.iterdir()), before)
+                self.assertEqual(outside_marker.read_text(), "fixture untouched")
+                self.assertFalse((self.runtime / "drill").exists())
+                self.assertEqual(list(moved.iterdir()), [])
+                parent.unlink()
+
+    def test_restore_does_not_clean_replaced_staging_directory(self):
+        self.cli("run")
+        parent = self.home / "stage-parent"
+        parent.mkdir(mode=0o700)
+        args = backup.parser().parse_args(["--fleet-home", str(self.fleet), "--registry", str(self.registry),
+            "--dest", str(self.dest), "restore", str(self.archive), str(parent / "drill")])
+        original = backup.extract_verified
+        moved = parent / "moved-stage"
+        def replace_stage(archive, directory):
+            result = original(archive, directory)
+            stage = next(parent.glob(".restore-*"))
+            stage.rename(moved)
+            stage.mkdir()
+            (stage / "sentinel").write_text("untouched")
+            return result
+        with patch.object(backup, "extract_verified", side_effect=replace_stage):
+            with self.assertRaises((backup.BackupError, OSError)):
+                backup.restore_archive(args)
+        replacement = next(parent.glob(".restore-*"))
+        self.assertEqual((replacement / "sentinel").read_text(), "untouched")
+        self.assertFalse((parent / "drill").exists())
+
+    def test_restore_refuses_existing_concurrent_destination(self):
+        self.cli("run")
+        parent = self.home / "publish-parent"
+        parent.mkdir(mode=0o700)
+        target = parent / "drill"
+        args = backup.parser().parse_args(["--fleet-home", str(self.fleet), "--registry", str(self.registry),
+            "--dest", str(self.dest), "restore", str(self.archive), str(target)])
+        original = backup.extract_verified
+        def create_destination(archive, directory):
+            result = original(archive, directory)
+            target.mkdir()
+            (target / "sentinel").write_text("untouched")
+            return result
+        with patch.object(backup, "extract_verified", side_effect=create_destination):
+            with self.assertRaises(OSError):
+                backup.restore_archive(args)
+        self.assertEqual((target / "sentinel").read_text(), "untouched")
+        self.assertEqual(sorted(p.name for p in parent.iterdir()), ["drill"])
+
     def test_required_store_removed_after_inventory_fails_before_engine(self):
         self.cli("run")
         good = (self.archive.read_bytes(), Path(str(self.archive) + ".sha256").read_bytes(),
