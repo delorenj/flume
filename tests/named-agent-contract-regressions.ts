@@ -167,10 +167,14 @@ desk:
   }
   const exactCaseBanks = ['33GOD', 'AutomaticAI', 'infra', 'Bank_2'];
   assert.deepEqual(validateNamedAgentSchema({ ...contract, memory: { ...contract.memory, recall_banks: exactCaseBanks } }).memory.recall_banks, exactCaseBanks);
-  for (const bank of ['33GOD', 'AutomaticAI', 'Bank_2']) {
-    assert.throws(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: [bank] } }, '33god-pm'), /identity\.recall_banks entry .*lower-case bank id/u);
+  // FLUME-117: a repo role follows the same rule as a specialist, and as the template's own reader.
+  assert.doesNotThrow(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: exactCaseBanks } }, '33god-pm'));
+  for (const bank of ['Bad.Bank', '../escape', '-leading']) {
+    assert.throws(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: [bank] } }, '33god-pm'), /identity\.recall_banks entry .*bank id/u);
   }
-  assert.doesNotThrow(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: ['infra'] } }, '33god-pm'));
+  for (const bank of ['hermes', 'Hermes', 'CUSTOM']) {
+    assert.throws(() => validateRoleDeclaration({ role: 'pm', identity: { name: 'grolf', recall_banks: [bank] } }, '33god-pm'), /may not name the shared fallback bank/u);
+  }
   assert.throws(() => validateNamedAgentSchema({ ...contract, id: 'AutomaticAI' }), /id.*pattern/u);
   assert.throws(() => validateNamedAgentSchema({ ...contract, identity: { name: '33GOD' } }), /identity.name.*pattern/u);
   const fifteen = Array.from({ length: 15 }, (_, i) => `domain-${i}`);

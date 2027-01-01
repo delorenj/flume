@@ -43,8 +43,11 @@ try {
     ["name is the post", "identity:\n  name: demo-pm\n", "invalid"],
     ["bank named for the post", "identity:\n  name: grolf\n  write_bank: agent-demo-pm\n", "invalid"],
     ["upper-case name", "identity:\n  name: Grolf\n", "invalid"],
-    ["upper-case recall bank", "identity:\n  name: grolf\n  recall_banks: [33GOD, AutomaticAI]\n", "invalid"],
+    ["recall banks keep their case", "identity:\n  name: grolf\n  recall_banks: [33GOD, AutomaticAI]\n",
+      { state: "named", name: "grolf", writeBank: "agent-grolf", recallBanks: ["agent-grolf", "33GOD", "AutomaticAI"] }],
+    ["recall bank with a space", "identity:\n  name: grolf\n  recall_banks: ['no spaces']\n", "invalid"],
     ["shared fallback recall", "identity:\n  name: grolf\n  recall_banks: [hermes]\n", "invalid"],
+    ["shared fallback recall, other case", "identity:\n  name: grolf\n  recall_banks: [Hermes]\n", "invalid"],
     ["unknown key", "identity:\n  name: grolf\n  nickname: g\n", "invalid"],
     ["scalar block", "identity: grolf\n", "invalid"],
   ];
@@ -151,11 +154,11 @@ try {
   assert.equal(remediate().status, "blocked");
   assert.equal(readFileSync(registryPath, "utf8"), before);
 
-  writeFileSync(join(roleDir, "role.yaml"), `${roleBase}identity:\n  name: grolf\n  recall_banks: [33GOD, AutomaticAI]\n`);
+  writeFileSync(join(roleDir, "role.yaml"), `${roleBase}identity:\n  name: grolf\n  recall_banks: [33GOD, Custom]\n`);
   audit = parity();
   assert.equal(audit.status, "fail");
   assert.equal(audit.fixable, false);
-  assert.match(audit.details.join("\n"), /lower-case bank id/);
+  assert.match(audit.details.join("\n"), /shared fallback bank "Custom"/);
   assert.equal(remediate().status, "blocked");
   assert.equal(readFileSync(registryPath, "utf8"), before);
 

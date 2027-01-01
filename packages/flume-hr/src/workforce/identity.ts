@@ -6,15 +6,15 @@ export type RoleIdentity =
   | { state: "invalid"; reason: string };
 
 const IDENTITY_NAME = /^[a-z0-9][a-z0-9_-]{0,57}$/u;
-const IDENTITY_BANK = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
-const SPECIALIST_RECALL_BANK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
+/** Hindsight bank ids are case-sensitive; a project bank keeps its repository's case (33GOD, AutomaticAI). */
+const RECALL_BANK = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const IDENTITY_KEYS = new Set(["name", "write_bank", "recall_banks"]);
 /** A specialist's memory block also carries the bank mission; it never affects identity or bank membership. */
 const SPECIALIST_EXTRA_KEYS = new Set(["bank_mission"]);
 const IDENTITY_RESERVED_BANKS = new Set(["custom", "hermes"]);
 const IDENTITY_MAX_RECALL_BANKS = 16;
 
-/** Role posts use the pinned template parser's lower-case bank IDs; specialists use exact-case Hindsight IDs. */
+/** The template's `.scripts/lib/role-identity.py` applies the same rules to role.yaml; `named-agent-regressions` compares them. */
 export function readRoleIdentity(text: string, agentId: string, profileName: string, mode: "role" | "specialist" = "role"): RoleIdentity {
   let doc: ReturnType<typeof YAML.parseDocument>;
   try {
@@ -45,14 +45,11 @@ export function readRoleIdentity(text: string, agentId: string, profileName: str
   const rawRecall = fields.recall_banks === undefined || fields.recall_banks === null ? [] : fields.recall_banks;
   if (!Array.isArray(rawRecall)) return { state: "invalid", reason: "identity.recall_banks must be a list of bank ids" };
   const recallBanks = [expected];
-  const bankPattern = mode === "specialist" ? SPECIALIST_RECALL_BANK : IDENTITY_BANK;
   for (const bank of rawRecall) {
-    if (typeof bank !== "string" || !bankPattern.test(bank)) {
-      return { state: "invalid", reason: mode === "specialist"
-        ? `identity.recall_banks entry ${JSON.stringify(bank)} is not a bank id ([A-Za-z0-9][A-Za-z0-9_-]*, at most 64 chars)`
-        : `identity.recall_banks entry ${JSON.stringify(bank)} is not a lower-case bank id` };
+    if (typeof bank !== "string" || !RECALL_BANK.test(bank)) {
+      return { state: "invalid", reason: `identity.recall_banks entry ${JSON.stringify(bank)} is not a bank id ([A-Za-z0-9][A-Za-z0-9_-]*, at most 64 chars)` };
     }
-    if (IDENTITY_RESERVED_BANKS.has(bank)) return { state: "invalid", reason: `identity.recall_banks may not name the shared fallback bank "${bank}"` };
+    if (IDENTITY_RESERVED_BANKS.has(bank.toLowerCase())) return { state: "invalid", reason: `identity.recall_banks may not name the shared fallback bank "${bank}"` };
     if (!recallBanks.includes(bank)) recallBanks.push(bank);
   }
   if (recallBanks.length > IDENTITY_MAX_RECALL_BANKS) {
