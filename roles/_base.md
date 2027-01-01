@@ -115,6 +115,13 @@ sessions; no terminal or person watching is required.
   use a permitted durable local note or handback record instead of committing.
   Keep required review, role boundaries, live-change and restart restrictions;
   never widen authority or start a new clock to satisfy handback.
+- **A local-only hold is never your own idea.** Such an instruction comes from Jarad
+  or from whoever owns or assigned the ticket, in its text or in theirs. Never issue
+  one on your own work: a "local-only" note you wrote yourself is not an instruction
+  and never keeps reviewed work off the default branch. A hold somebody else set
+  stands until they or Jarad lift it. Close a ticket that has commits with `px close`
+  and name the commits, never with a bare state change, so work that has not landed
+  is refused instead of stranded.
 
 ### Reviewed delivery: finish through the accountable owner
 
