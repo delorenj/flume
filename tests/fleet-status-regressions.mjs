@@ -538,6 +538,9 @@ const isolation = {
   // so a case that bypasses the shim reads `manager-unavailable` rather than
   // this developer's own user manager -- where a fixture agent's units do not
   // exist and never will.
+  // Process state is synthetic too: byte-stability must not depend on host /proc.
+  NODE_OPTIONS: `--import=${join(ROOT, "tests", "helpers", "proc-fixture-preload.mjs")}`,
+  FLUME_TEST_PROC_FIXTURE: undefined,
   PATH: `${systemctlShim}:${process.env.PATH}`,
   ...noBusIsolation(temp),
   // The credential the audit child must never receive, present in the PARENT's
@@ -1816,9 +1819,9 @@ process.exit(0);
       .flatMap((classification) => classification.entries ?? [])
       .flatMap((entry) => entry.policy_domains ?? []);
     assert.ok(policy.length > 0, "the contract must declare policy_domains for this case to mean anything");
-    // project-registry joined with the shared-board classification (TOLT); it is a
-    // contract axis, not one of the nine status domains.
-    assert.deepEqual([...new Set(policy)].sort(), ["bloodbank", "profile", "project-registry", "systemd"], "the contract's axis is the declared policy-domain set");
+    // project-registry joined with the shared-board classification, hermes-registry with
+    // the shared-desk ruling (FLUME-78); both are contract axes, not status domains.
+    assert.deepEqual([...new Set(policy)].sort(), ["bloodbank", "hermes-registry", "profile", "project-registry", "systemd"], "the contract's axis is the declared policy-domain set");
     // The story HALTS rather than widening the contract, so the tracked file
     // must still not know about the six status domains that are not policy ones.
     for (const domain of DOMAINS) {

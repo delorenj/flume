@@ -2178,8 +2178,8 @@ export type FleetProfileExtraGuidance = (typeof FLEET_PROFILE_EXTRA_GUIDANCE)[nu
  * real directory (a symlink is classified, never followed). `alias_of` names
  * the registered profile this entry is an alias of, if any.
  * `unit_file_references` counts user unit files whose `HERMES_HOME=` names
- * this entry. `process_reference` is `unobserved` in this release: live
- * attribution is story 1.9.
+ * this entry. `process_reference` is always `unobserved` here: who runs which
+ * process is the `live_process` domain's answer.
  */
 export interface FleetStatusProfileExtraItem {
   path: string;
@@ -2334,8 +2334,8 @@ export type FleetSystemdItemKind = (typeof FLEET_SYSTEMD_ITEM_KINDS)[number];
  *
  * Only `managed-exception` is `pass`; the rest are `warn`, unjustified by
  * design until the operator classifies the unit in the contract. Every item
- * carries `process_reference: "unobserved"`: attributing the process behind a
- * unit is story 1.9.
+ * carries `process_reference: "unobserved"`: who runs which process is the
+ * `live_process` domain's answer.
  */
 export const FLEET_SYSTEMD_UNREGISTERED_CLASSES = ["retired", "transient", "profile-correlated", "managed-exception", "unclassified"] as const;
 export type FleetSystemdUnregisteredClass = (typeof FLEET_SYSTEMD_UNREGISTERED_CLASSES)[number];
@@ -2421,8 +2421,8 @@ export interface FleetStatusSystemdUnitView {
  * `unit` is the unit NAME. `correlated_profile` is the registered profile a
  * transient scope's `Description` names by an exact `--profile <name>` token,
  * or the profile-root directory a unit's `HERMES_HOME` names; never a
- * substring guess. `process_reference` is `unobserved` in this release: live
- * attribution is story 1.9.
+ * substring guess. `process_reference` is always `unobserved` here: who runs which
+ * process is the `live_process` domain's answer.
  */
 export interface FleetStatusSystemdUnregisteredItem extends FleetStatusSystemdUnitView {
   class: FleetSystemdUnregisteredClass;

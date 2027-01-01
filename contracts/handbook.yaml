@@ -625,11 +625,11 @@ health_policy:
   # canonical renderer's own check, so `profile.render_generation` is answered
   # rather than deferred. Neither is systemd topology: the systemd observer
   # (story 1.8) samples the user manager itself, so `unit_topology` is answered
-  # too. THREE deferrals remain: live-process attribution (owner 1.9),
-  # Bloodbank target resolution (owner 1.10; session-profile addressability is
-  # observed, but not the adapter's resolver), and capability-level
-  # `release_provenance`/`fleet.registry_file` (owner 1.1) -- that last one is
-  # easy to forget because its domain still reports verdicts.
+  # too. Neither is process attribution: story 1.9 reads /proc. TWO deferrals
+  # remain: Bloodbank target resolution (owner 1.10; session-profile
+  # addressability is observed, but not the adapter's resolver), and
+  # capability-level `release_provenance`/`fleet.registry_file` (owner 1.1) --
+  # that last one is easy to forget because its domain still reports verdicts.
   required_domains:
     - registry
     - project_binding
@@ -645,13 +645,6 @@ health_policy:
   # it. Each entry authorizes ONE unsupported answer; it never authorizes
   # inferring the answer from something else.
   deferred_capabilities:
-    - domain: live_process
-      capability: process_attribution
-      reason: >-
-        No process observer exists in this release: nothing in the build reads
-        the process table, so no running Hermes process can be attributed to a
-        registry row or classified as sprawl.
-      owner_story: "1.9"
     - domain: bloodbank
       capability: routing_liveness
       reason: >-

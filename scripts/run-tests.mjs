@@ -60,6 +60,7 @@ const SUITES = [
   "tests/fleet-contract-regressions.mjs",
   "tests/fleet-inventory-regressions.mjs",
   "tests/fleet-provenance-regressions.mjs",
+  "tests/live-process-regressions.mjs",
   "tests/fleet-status-regressions.mjs",
   "tests/fleet-health-regressions.mjs",
   "tests/flume-14-routing-regressions.mjs",

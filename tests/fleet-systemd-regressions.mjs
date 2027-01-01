@@ -2421,7 +2421,7 @@ async function main() {
     const cliLine = line("cli.ts");
     assert.equal(cliLine, line("mcp.ts"), "the two adapters must give the same next action for the same fleet");
     assert.equal(/systemd/u.test(cliLine), false, "systemd is observed in this release; the remediation must not still name it");
-    assert.match(cliLine, /1\.9\/1\.10/u, "and it must name the stories that still owe an observer");
+    assert.match(cliLine, /Bloodbank liveness has no observer/u, "and it must name the one domain that still owes an observer");
   });
 
   check("the observer's read verbs and item vocabulary are exported and spelled the same in source", () => {
