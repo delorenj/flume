@@ -150,11 +150,15 @@ def inventory(args):
         if employment == "post" and row.get("status") != "retired":
             store = sources[0][1] / "state.db"
             try:
-                mode = store.lstat().st_mode
+                metadata = store.lstat()
+                mode = metadata.st_mode
             except FileNotFoundError:
                 mode = 0
             if not stat.S_ISREG(mode):
                 entry["errors"].append(f"unavailable owned profile state: {store}")
+            else:
+                entry["required_state"] = {"path": str(store), "device": metadata.st_dev,
+                                           "inode": metadata.st_ino}
     # Different employees sharing physical state is a topology fault, not duplicate coverage.
     owners = {}
     for entry in entries:
@@ -276,6 +280,14 @@ def stage(info, directory):
     roots = [(Path(s["physical"]), Path(s["archive_path"]))
              for e in info["employees"] for s in e["sources"]]
     roots.sort(key=lambda pair: len(pair[0].parts), reverse=True)
+    required_stores = {}
+    for entry in info["employees"]:
+        required = entry.get("required_state")
+        if required:
+            profile = next(s for s in entry["sources"] if s["kind"] == "profile")
+            physical = Path(profile["physical"]) / "state.db"
+            required_stores[physical] = (entry["employee"], required, Path(profile["archive_path"]) / "state.db")
+    seen_stores = set()
     links, files, directories, dependencies = [], {}, [], []
     def map_target(path):
         for physical, archived in roots:
@@ -296,6 +308,14 @@ def stage(info, directory):
                     continue
                 dest = target / name
                 metadata = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+                required = required_stores.get(child)
+                if required:
+                    employee, identity, archived_store = required
+                    if (not stat.S_ISREG(metadata.st_mode) or
+                            (metadata.st_dev, metadata.st_ino) != (identity["device"], identity["inode"])):
+                        raise BackupError(f"{employee}: required state changed during staging: {identity['path']}")
+                    if dest.relative_to(directory) != archived_store:
+                        raise BackupError(f"{employee}: required state mapped to wrong archive path: {identity['path']}")
                 if stat.S_ISLNK(metadata.st_mode):
                     raw = os.readlink(name, dir_fd=parent_fd)
                     check_entry(parent_fd, name, metadata, child)
@@ -333,6 +353,10 @@ def stage(info, directory):
                         check_entry(parent_fd, name, metadata, child)
                 elif stat.S_ISREG(metadata.st_mode):
                     kind = copy_file(child, dest, parent_fd, metadata)
+                    if required:
+                        if kind != "sqlite":
+                            raise BackupError(f"{required[0]}: required state is not SQLite: {required[1]['path']}")
+                        seen_stores.add(child)
                     files[str(dest.relative_to(directory))] = {"sha256": digest(dest), "kind": kind,
                                                                "mode": dest.stat().st_mode & 0o700}
                 elif stat.S_ISSOCK(metadata.st_mode):
@@ -346,6 +370,9 @@ def stage(info, directory):
             os.close(parent_fd)
     for physical, archived in roots:
         walk(physical, directory / archived, physical)
+    for path in required_stores.keys() - seen_stores:
+        employee, identity, _ = required_stores[path]
+        raise BackupError(f"{employee}: required state missing during staging: {identity['path']}")
     link_map = {}
     for dest, target in links:
         relative = os.path.relpath(target, dest.parent)

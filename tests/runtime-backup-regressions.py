@@ -423,6 +423,35 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse((self.profile / "nested").exists())
         self.assertFalse(any(self.runtime.glob(".restore-*")))
 
+    def test_required_store_removed_after_inventory_fails_before_engine(self):
+        self.cli("run")
+        good = (self.archive.read_bytes(), Path(str(self.archive) + ".sha256").read_bytes(),
+                (self.dest / "last-success.json").read_bytes())
+        original = backup.stage
+        def remove_then_stage(info, directory):
+            # Isolate inventory/list coverage from the separate dangling-link guard.
+            (self.runtime / "state.db").unlink()
+            (self.profile / "state.db").rename(self.home / "moved-state.db")
+            return original(info, directory)
+        with patch.object(backup, "stage", side_effect=remove_then_stage), \
+             patch.object(backup, "engine") as engine:
+            with self.assertRaisesRegex(backup.BackupError, r"alice: required state missing.*state.db"):
+                backup.run(self.args)
+            engine.assert_not_called()
+        self.assertEqual(good, (self.archive.read_bytes(), Path(str(self.archive) + ".sha256").read_bytes(),
+                                (self.dest / "last-success.json").read_bytes()))
+
+    def test_required_store_replaced_after_inventory_fails_before_engine(self):
+        info = backup.inventory(self.args)
+        store = self.profile / "state.db"
+        store.rename(self.home / "moved-state.db")
+        store.write_bytes(b"replacement")
+        stage_dir = self.home / "stage"
+        stage_dir.mkdir()
+        with self.assertRaisesRegex(backup.BackupError, r"alice: required state changed.*state.db"):
+            backup.stage(info, stage_dir)
+        self.assertFalse((stage_dir / "manifest.json").exists())
+
     def test_active_missing_state_store_is_named_failure_not_lazy_success(self):
         self.db.rollback()
         self.db.close()

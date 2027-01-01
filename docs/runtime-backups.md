@@ -7,6 +7,14 @@ registration, activation or a successful scheduled backup.
 
 ## Safety hold — unsafe, not landable
 
+**PJAN-14 partial checkpoint:** inventory now records active post `state.db`
+identity and staging rejects an omitted or replaced store before archive creation
+or retention. Deterministic fixture tests cover both transitions. This is not
+independent review or proof of SQLite connection identity. The SQLite and restore
+parent boundaries below remain unresolved; this checkpoint must not be used,
+merged, registered or enabled for live state. The previous observed failures are
+retained as evidence, not claims that every boundary is unchanged.
+
 The implementation at `84996fb526d2c6cc620b3292cf318ae6cb7597ae` is **not safe to
 merge, register, enable, or use on live state**. Three P1 races remain reproducible
 with real subprocesses, syscall delays and forever-ago 0.3.0. The subsequent
