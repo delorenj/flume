@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, symlinkSync, linkSync, lstatSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, unlinkSync, symlinkSync, linkSync, lstatSync, chmodSync, existsSync } from "node:fs";
+// Links are removed with unlinkSync: Node 24.6's rmSync refuses a link to a directory and skips a dangling one.
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -36,12 +37,12 @@ try {
   employee("duplicate", legacy().replace("## Role-specific behavior", policy + "\n" + policy + "\n## Role-specific behavior"));
   employee("halfmarker", legacy().replace("## Role-specific behavior", "<!-- flume:scheduling-policy:start -->\n## Role-specific behavior"));
   const conflict = employee("conflict"); put(join(conflict.roleDir, "role.yaml"), "agent_id: foreign\nprofile: conflict\nrole: pm\nrepo: conflict\n");
-  const escaped = employee("escape"); rmSync(join(escaped.profile, "SOUL.md")); const outside = join(work, "outside"); put(outside, legacy()); symlinkSync(outside, join(escaped.profile, "SOUL.md"));
+  const escaped = employee("escape"); unlinkSync(join(escaped.profile, "SOUL.md")); const outside = join(work, "outside"); put(outside, legacy()); symlinkSync(outside, join(escaped.profile, "SOUL.md"));
   const ancestor = employee("ancestor"); const runtime = join(ancestor.roleDir, "runtime"), target = join(work, "runtime-alias"); rmSync(runtime, { recursive: true }); mkdirSync(target); put(join(target, "SOUL.md"), legacy()); symlinkSync(target, runtime);
-  employee("missing"); rmSync(join(fleet, "profiles/missing/SOUL.md")); rmSync(join(rows.missing.role_dir, "runtime/SOUL.md"));
+  employee("missing"); unlinkSync(join(fleet, "profiles/missing/SOUL.md")); unlinkSync(join(rows.missing.role_dir, "runtime/SOUL.md"));
   const dupA = employee("dupa"), dupB = employee("dupb"); rows.dupb.profile_name = "dupa";
   const partial = employee("partial"); put(join(partial.roleDir, "SOUL.md"), "# Foreign tracked persona\n");
-  rmSync(join(local.profile, "SOUL.md")); put(join(local.profile, "SOUL.md"), readFileSync(join(local.roleDir, "SOUL.md"), "utf8")); chmodSync(join(local.roleDir, "SOUL.md"), 0o640);
+  unlinkSync(join(local.profile, "SOUL.md")); put(join(local.profile, "SOUL.md"), readFileSync(join(local.roleDir, "SOUL.md"), "utf8")); chmodSync(join(local.roleDir, "SOUL.md"), 0o640);
   save();
   const snapshot = () => Object.fromEntries(files.filter(path => existsSync(path)).map(path => [path, { bytes: readFileSync(path, "utf8"), mtime: lstatSync(path).mtimeMs, mode: lstatSync(path).mode }]));
   const before = snapshot();
@@ -74,12 +75,12 @@ try {
   check("hard links, non-UTF8, foreign SOUL identities and profile aliases refuse without publication", () => {
     const path = join(ordinary.roleDir, "SOUL.md"), original = readFileSync(path), alias = join(work, "hardlink-alias");
     const runRefused = () => { const run = cli(true); assert.equal(run.status, 1); const row = JSON.parse(run.stdout).rows.find(r => r.id === "ordinary"); assert.equal(row.status, "refused"); assert.deepEqual(row.changed_files, []); };
-    linkSync(path, alias); runRefused(); rmSync(alias);
+    linkSync(path, alias); runRefused(); unlinkSync(alias);
     writeFileSync(path, Buffer.concat([original, Buffer.from([0xff])])); runRefused(); assert.equal(readFileSync(path).at(-1), 0xff); writeFileSync(path, original);
     writeFileSync(path, original.toString().replace("| Agent ID | `ordinary` |", "| Agent ID | `foreign` |")); runRefused(); writeFileSync(path, original);
-    const profile = join(ordinary.profile, "SOUL.md"); rmSync(profile); symlinkSync(join(ordinary.roleDir, "runtime/SOUL.md"), profile);
+    const profile = join(ordinary.profile, "SOUL.md"); unlinkSync(profile); symlinkSync(join(ordinary.roleDir, "runtime/SOUL.md"), profile);
     const aliasDir = join(fleet, "profiles/alias"), actualProfile = ordinary.profile; symlinkSync(actualProfile, aliasDir); rows.alias = { ...rows.ordinary, profile_name: "alias" }; save();
-    assert.equal(JSON.parse(cli(true).stdout).rows.find(r => r.id === "alias").status, "refused"); delete rows.alias; rmSync(aliasDir); save();
+    assert.equal(JSON.parse(cli(true).stdout).rows.find(r => r.id === "alias").status, "refused"); delete rows.alias; unlinkSync(aliasDir); save();
   });
   check("malformed registry and duplicate YAML keys fail without mutation", () => {
     for (const bytes of ["agents: {}\n", "agents: {a: {}, a: {}}\n"]) { put(registry, bytes); assert.equal(cli(true).status, 2); assert.equal(readFileSync(registry, "utf8"), bytes); }

@@ -12,8 +12,10 @@ const root = resolve(import.meta.dirname, '..');
 const template = process.env.FLUME_RECONCILE_TEMPLATE || join(root, 'templates/hermes-agent/template');
 const maybePilot = process.env.PM_RECONCILE_PILOT_ROOT || join(process.env.HOME, 'code/33GOD/pilot');
 assert.ok(existsSync(join(maybePilot, 'src/providers/index.js')), 'Pilot source checkout required; no fake capability fallback');
-assert.ok(process.env.TMPDIR && !process.env.TMPDIR.startsWith('/tmp'), 'profile scratch required');
-const base = mkdtempSync(join(process.env.TMPDIR, 'flume111-resume-'));
+// The runner hands every suite TMPDIR=/tmp; this one works in the checkout's own cache instead.
+const scratch = process.env.TMPDIR && !process.env.TMPDIR.startsWith('/tmp') ? process.env.TMPDIR : join(root, 'node_modules/.cache');
+mkdirSync(scratch, { recursive: true });
+const base = mkdtempSync(join(scratch, 'flume111-resume-'));
 const pilot = join(base, 'committed-pilot'); mkdirSync(pilot);
 // Test only committed source, never the owner's dirty provider checkout.
 const archive = await exec('git', ['-C', maybePilot, 'archive', 'HEAD'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 });
@@ -40,7 +42,9 @@ const policy = { role: 'pm', plane: { identifier: '33GOD' }, reconcile: { enable
 const savePolicy = () => writeFileSync(policyFile, YAML.stringify(policy)); savePolicy();
 const env = { PATH: `${bin}:${process.env.PATH}`, HOME: base, TMPDIR: base, PYTHONDONTWRITEBYTECODE: '1',
   HERMES_FLEET_HOME: fleet, HERMES_AGENTS_REGISTRY: registryFile, PM_RECONCILE_PILOT_ROOT: pilot,
-  PILOT_CONFIG_DIR: join(base, 'pilot-config'), PLANE_API_KEY: 'loopback-only', PILOT_READ_ONLY: '1' };
+  PILOT_CONFIG_DIR: join(base, 'pilot-config'), PLANE_API_KEY: 'loopback-only', PILOT_READ_ONLY: '1',
+  // Requests are counted on the wire below, so Pilot's own read caches stay off.
+  PLANE_META_CACHE_TTL_S: '0', PLANE_RECENT_CACHE_TTL_S: '0', PLANE_RELATIONS_CACHE_TTL_S: '0' };
 let requests = [], mode = 'ok';
 const states = ['Backlog', 'Todo', 'In Progress', 'Done', 'Cancelled'].map((name, i) => ({ id: `s${i}`, name }));
 const labelNames = ['repo:demo', 'repo:else', 'lifecycle:human', 'lifecycle:blocked', 'lifecycle:needs-input', 'agent:failed', 'agent:working', 'lifecycle:triaged'];

@@ -45,6 +45,8 @@ async function fixture(label,shape,extra={}) {
     providers:{automaticai:{api:'https://api.automaticai.io/v1',key_env:'AUTOMATICAI_GATEWAY_KEY',models,extra_body:{reasoning_effort:'high'}}},
     delegation:{provider:'automaticai',model:'automaticai/personal/glm-5.3-flash'},auxiliary:{free_only:true,discovery:false},moa:{presets:{default:{enabled:false}}},
     memory:{provider:'hindsight'},hooks:Object.fromEntries(['on_session_start','on_session_end','pre_tool_call','post_tool_call'].map(e=>[e,[{command:`${join(home,'.agents/hooks/bb-hook')} --cli hermes --native ${e}`}]])),skills:{external_dirs:[join(home,'.agents/skills')]},platform_toolsets:{bloodbank:['delegation','terminal','file','skills','web']},
+    // No browser vault in this fixture home (hermes.fleet-config rule).
+    vault:{onepassword:{enabled:false},bitwarden:{enabled:false}},
     // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
     terminal:{env_passthrough:['PLANE_API_KEY']},
     timeouts:{tools:{concurrent_batch:1800,sequential_call:1800}},
@@ -134,7 +136,8 @@ try {
   assert.match(failure.stdout+failure.stderr,/fixture manifest write denied/);
   assert.doesNotMatch(failure.stdout,/Hermes lifecycle audit passed/);
   assert.equal(readFileSync(manifestPath,'utf8'),original);
-  assert.equal(existsSync(join(blockedWrite.repo,'agents/hermes/pm/role.yaml')),true,'render reached registration');
+  // The denied write proves the render reached registration; the failed hire is then undone (PJAN-60).
+  assert.equal(existsSync(join(blockedWrite.repo,'agents/hermes/pm/role.yaml')),false,'a failed hire leaves no desk');
   assert.equal(existsSync(blockedWrite.blockedLog),false);
   pass('registration write failure exits nonzero, names the failure and never claims completion');
 } finally {rmSync(work,{recursive:true,force:true});}

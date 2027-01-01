@@ -2,8 +2,15 @@ import { basename, join } from "node:path";
 import { readFileSync } from "node:fs";
 import * as p from "@clack/prompts";
 import { Command, type InvokeResult } from "../engine/Command";
+import { normalizeAgentRole, resolveFlumeRoot } from "../kernel/paths";
+import { retiredRole } from "../workforce/role";
 import type { HermesAgentContext, TicketProvider } from "./types";
 import { deriveAgentId, deriveProfileName } from "./types";
+
+/** A retired title (launch-director, paired-launch-director, em) never seats a new employee. */
+export function retiredTitleRefusal(role: string): string | undefined {
+  return retiredRole(process.env.FLUME_ROLES_ROOT ?? resolveFlumeRoot(), normalizeAgentRole(role))?.message;
+}
 
 /** Resolve identity and the canonical negative grant before prompts or effects. */
 export function resolveHireTicketBinding(targetDir: string, requested?: TicketProvider): { provider: TicketProvider; skipProvisioning: boolean } {
@@ -86,6 +93,9 @@ export class PromptForAgentConfig extends Command {
     ctx.modelApiMode ??= ""; // inherit shared default profile
     ctx.modelKeyEnv ??= ""; // no profile-scoped credential override
     try {
+      // Before the board: binding a provider first would be a wasted errand for a title nobody can hold.
+      const retired = retiredTitleRefusal(ctx.role);
+      if (retired) return { success: false, outcome: "failed", message: retired };
       const binding = resolveHireTicketBinding(ctx.targetDir, ctx.ticketProvider);
       ctx.ticketProvider = binding.provider;
       if (binding.skipProvisioning) ctx.skipPlane = true;

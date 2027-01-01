@@ -212,10 +212,13 @@ cmd identity subcommand_required=#true help="Company identity: one subject and a
 		}
 		flag --force help="--clone only: re-clone over an existing Vox voice of that name"
 		flag --clear help="Drop the desk's pin: speak the fleet default (~/.hermes/config.yaml tts.vox.voice)"
+		flag --cwd help="With `project-pm`: the directory to find the owning PM for (default: caller's current directory); no PM owns it = exit 1" {
+			arg <CWD>
+		}
 		flag --apply help="Write (and clone); without it, preview only"
 		flag --no-reload help="Write but do not cycle the desk through the gateway" negate=--reload
 		flag --json help="Output machine-parseable JSON"
-		arg "[employee]" help="Registry id, unhired specialist, or person name (default: the desk this runs inside)" required=#false
+		arg "[employee]" help="Registry id, unhired specialist, or person name (default: the desk this runs inside), or `project-pm`: the PM whose project_path contains --cwd" required=#false
 	}
 	cmd status help="Record local employment status; provider access is not revoked here; retirement requires identity retire" {
 		flag --apply help="Write the change (default is a preview)"
@@ -572,6 +575,25 @@ cmd gateway-key subcommand_required=#true help="Each Hermes desk's own Automatic
 		arg <desks>… help="Profile names or registry ids" var=#true
 	}
 }
+cmd gateway subcommand_required=#true help="The fleet's AutomaticAI gateway routing (keys are `flume gateway-key`; strategies themselves are `tokies strategy`)" {
+	cmd strategy subcommand_required=#true help="Switch the Hermes fleet (Telegram desks, the Bloodbank lane, delegated workers) between automaticai/auto and a routing strategy such as metered" {
+		cmd show help="Read-only: the strategy the fleet base and each desk run on" {
+			flag --desk help="Only these desks" var=#true {
+				arg <DESK>
+			}
+			flag --json help="Output machine-parseable JSON"
+		}
+		cmd use help="Grant it to every desk consumer (tokies strategy grant), then move every auto-family model in the fleet base and the deltas onto it and re-render. --desk is a canary: the base only gains the picker names. No restart. Preview unless --apply" {
+			flag --desk help="Only these desks (a canary)" var=#true {
+				arg <DESK>
+			}
+			flag --apply help="Grant, write and render (default is a preview)"
+			flag --check-grants help="Preview: also dry-run the grants"
+			flag --json help="Output machine-parseable JSON"
+			arg <name> help="A compiled routing strategy (tokies strategy list), or auto"
+		}
+	}
+}
 cmd handbook subcommand_required=#true help="Work with the employee handbook: authorities, classes, service model, retired modes" {
 	cmd validate help="Validate the employee handbook and report authorities, classes, service model, and retired modes" {
 		flag --contract help="Validate this contract instead of the tracked one" {
@@ -722,6 +744,10 @@ cmd remediate help="Correct a finding, or every finding this run can correct (--
 	}
 	flag --all help="Correct every fixable failing rule, and report each one it may not touch"
 	flag --register-projects help="Authorize org.project-records to create the project records it reports; without it that rule only says what it would register"
+	flag --soul-only help="hermes.pm-scaffold only: compose existing eligible SOUL files without changing the scaffold"
+	flag --policy help="with --soul-only: update only proportionate-verification" {
+		arg <POLICY>
+	}
 	flag --scripts-only help="hermes.pm-scaffold only: refresh the role's .scripts/ and nothing else (no SOUL compose, wrapper, .gitignore, runtime seed, profile metadata or registry row)"
 	flag --no-reload help="org.plane-credential only: write and render the desks, do not cycle the running gateway profiles (then run hermes-gateway-restart --reason ... once)" negate=--reload
 	flag --dry-run help="Report what would change without changing it"

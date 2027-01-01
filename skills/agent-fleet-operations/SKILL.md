@@ -61,7 +61,7 @@ mechanical mapping is exact:
 - `flume identity enroll` — `--handle <HANDLE>`, `--as-post`, `--apply`, `--json`
 - `flume identity show` — `--json`
 - `flume identity manifest` — `--project <PROJECT>`, `--markdown`, `--json`
-- `flume identity voice` — `--assign <ASSIGN>`, `--clone <CLONE>`, `--pick <PICK>`, `--force`, `--clear`, `--apply`, `--no-reload`, `--json`
+- `flume identity voice` — `--assign <ASSIGN>`, `--clone <CLONE>`, `--pick <PICK>`, `--force`, `--clear`, `--cwd <CWD>`, `--apply`, `--no-reload`, `--json`
 - `flume identity status` — `--apply`, `--json`
 - `flume identity update` — `--name <NAME>`, `--tone <TONE>`, `--directives-file <DIRECTIVES_FILE>`, `--apply`, `--json`
 - `flume identity provision` — `--apply`, `--only <ONLY>`, `--no-reload`, `--json`
@@ -101,8 +101,9 @@ mechanical mapping is exact:
 - `flume gateway-key set` — `--consumer <CONSUMER>`, `--group <GROUP>`, `--apply`, `--restart`, `--json`
 - `flume gateway-key rotate` — `--group <GROUP>`, `--apply`, `--no-restart`, `--json`
 - `flume gateway`
-- `flume gateway strategy show` — `--desk <DESK...>`, `--json`
-- `flume gateway strategy use` — `--desk <DESK...>`, `--apply`, `--check-grants`, `--json`
+- `flume gateway strategy`
+- `flume gateway strategy show` — `--desk <DESK>`, `--json`
+- `flume gateway strategy use` — `--desk <DESK>`, `--apply`, `--check-grants`, `--json`
 - `flume handbook`
 - `flume handbook validate` — `--contract <CONTRACT>`, `--json`
 - `flume handbook bootstrap` — `--force`, `--dry-run`
@@ -118,7 +119,7 @@ mechanical mapping is exact:
 - `flume lanes show` — `--file <FILE>`, `--json`
 - `flume lanes get` — `--file <FILE>`
 - `flume audit` — `--employee <EMPLOYEE>`, `--agent <AGENT>`, `--rules <RULES>`, `--json`
-- `flume remediate` — `--agent <AGENT>`, `--all`, `--register-projects`, `--scripts-only`, `--no-reload`, `--dry-run`, `--json`
+- `flume remediate` — `--agent <AGENT>`, `--all`, `--register-projects`, `--soul-only`, `--policy <POLICY>`, `--scripts-only`, `--no-reload`, `--dry-run`, `--json`
 <!-- skillex:commands:end -->
 
 `roster`, `record`, `review` and `handbook validate` are strictly read-only, take

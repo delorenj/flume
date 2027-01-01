@@ -75,7 +75,9 @@ try {
     assert.match(flat, /`--apply <plan\.json>`, the pass's only board\s+writer/);
     assert.doesNotMatch(body, /\{\{|\}\}/, "no unrendered placeholder");
     const lines = body.trim().split("\n").length;
-    assert.ok(lines <= 44, `launch mode section stays short (${lines} lines)`);
+    // 44 until two rules joined: agent tax is launch-critical (5aadf0d) and who wrote a comment
+    // (adcbf10). Raise it only with a rule that earns its lines in every PM's prompt.
+    assert.ok(lines <= 57, `launch mode section stays short (${lines} lines)`);
   };
 
   const assertPolishMode = (text, repo) => {

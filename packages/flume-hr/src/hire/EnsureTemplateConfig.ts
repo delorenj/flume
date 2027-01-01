@@ -107,7 +107,14 @@ function defaultHostSchema(home: string): ConfigSchema {
     // The template's 30-telegram.sh always allows these ids (the fleet's operator), so a new bot never comes
     // up denying its creator; the same built-in fallback the template ships.
     { section: "telegram", values: [["operator_user_ids", '["7564050286"]']] },
-    { section: "hindsight", values: [["agent_bank_template", quote("")]] },
+    {
+      section: "hindsight",
+      values: [
+        // Named, because a desk without one falls back to the plugin's vendor cloud, which answers 401.
+        ["api_url", quote("https://api.hs.delo.sh")],
+        ["agent_bank_template", quote("")],
+      ],
+    },
   ];
 }
 

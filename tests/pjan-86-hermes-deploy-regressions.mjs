@@ -983,6 +983,8 @@ exit 1
       // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
       terminal: { env_passthrough: ["PLANE_API_KEY"] },
       wake_word: { enabled: true, start_new_session: false },
+      // The fleet keeps both password-manager integrations off; the fleet-config rule reads these two keys.
+      vault: { onepassword: { enabled: false }, bitwarden: { enabled: false } },
     };
     writeFileSync(join(fleet, "config.yaml"), YAML.stringify(base));
     writeFileSync(join(fleet, ".env"), "");
