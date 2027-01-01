@@ -2764,17 +2764,50 @@ function profileNameOf(role: RoleMeta): string {
 // The base+delta renderer ships in hermes-agent-template, which is a sibling
 // component rather than a pjangler dependency — so locate it rather than
 // vendoring a second implementation of Hermes' merge semantics.
-function profileRendererPath(ctx: Context): string | null {
+function templateScriptPath(ctx: Context, script: string): string | null {
   const candidates = [
-    join(ctx.repoRoot, "hermes-agent-template", "scripts", "hermes-profile-config.py"),
-    join(ctx.repoRoot, "..", "hermes-agent-template", "scripts", "hermes-profile-config.py"),
-    join(homedir(), "code", "33GOD", "hermes-agent-template", "scripts", "hermes-profile-config.py"),
-    join(ctx.pjanglerRoot, "templates", "hermes-agent", "scripts", "hermes-profile-config.py"),
+    join(ctx.repoRoot, "hermes-agent-template", "scripts", script),
+    join(ctx.repoRoot, "..", "hermes-agent-template", "scripts", script),
+    join(homedir(), "code", "33GOD", "hermes-agent-template", "scripts", script),
+    join(ctx.pjanglerRoot, "templates", "hermes-agent", "scripts", script),
   ];
   for (const c of candidates) {
     if (existsSync(c)) return resolve(c);
   }
   return null;
+}
+
+function profileRendererPath(ctx: Context): string | null {
+  return templateScriptPath(ctx, "hermes-profile-config.py");
+}
+
+interface MemoryFileRow {
+  profile: string;
+  file: string;
+  path: string;
+  limit: number;
+  state: "ok" | "unwritable" | "would-repair" | "repaired";
+  reason: string | null;
+  backup: string | null;
+}
+
+/**
+ * Hermes's own size limits decide whether an agent can save anything, so the
+ * template's hermes-memory-file.py measures the files (one implementation, also
+ * usable without flume) and this only reads its JSON.
+ */
+function memoryFiles(ctx: Context, roles: RoleMeta[], args: string[]): { files: MemoryFileRow[] } | { error: string } {
+  const script = templateScriptPath(ctx, "hermes-memory-file.py");
+  if (!script) return { error: "hermes-memory-file.py is not in the template checkout (run: git submodule update --init templates/hermes-agent)" };
+  const profiles = [...new Set(roles.map(profileNameOf))].flatMap((name) => ["--profile", name]);
+  const res = spawnSync("python3", [script, ...args, "--json", "--hermes-root", fleetHome(ctx), ...profiles], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  try {
+    const files = JSON.parse(res.stdout).files;
+    if (Array.isArray(files)) return { files };
+  } catch {
+    // No report means the script itself failed; its last line says why.
+  }
+  return { error: `hermes-memory-file.py ${args[0]} failed: ${(res.stderr || res.error?.message || "no report").trim().split("\n").at(-1)}` };
 }
 
 
@@ -4009,6 +4042,54 @@ return [
           ? "Singleton-runtime wiring blocked"
           : changedFiles.length ? (ctx.dryRun ? "Planned singleton-runtime wiring" : "Singleton runtime wired") : "No changes required",
         changedFiles,
+        details,
+      };
+    },
+  },
+  {
+    // FLUME-134: an agent whose MEMORY.md or USER.md is over Hermes's limit (or
+    // holds one entry longer than it) has every save refused, and nothing says
+    // so outside its own transcript. The old scaffold shipped files like that.
+    // The repair drops scaffold text only; whatever the agent wrote stays.
+    id: "hermes.memory-writable",
+    title: "Every agent can save to its own memory",
+    audit: (ctx) => {
+      const id = "hermes.memory-writable";
+      const title = "Every agent can save to its own memory";
+      const roles = discoverRoles(ctx.repoRoot);
+      if (!roles.length) return { id, title, status: "skip", summary: "No Hermes roles present", details: [], fixable: false };
+      const read = memoryFiles(ctx, roles, ["check"]);
+      if ("error" in read) return { id, title, status: "warn", summary: "Built-in memory files could not be measured", details: [read.error], fixable: false };
+      const details = read.files.filter((row) => row.state !== "ok").map((row) => `${row.profile} ${row.file}: ${row.reason}: ${row.path}`);
+      return {
+        id,
+        title,
+        status: details.length === 0 ? "pass" : "fail",
+        summary: details.length === 0 ? `${read.files.length} memory file(s) accept new entries` : `${details.length} memory file(s) refuse every save`,
+        details,
+        fixable: true,
+      };
+    },
+    migrate: (ctx, finding) => {
+      const base = { id: finding.id, title: finding.title };
+      const roles = discoverRoles(ctx.repoRoot);
+      if (!roles.length) return { ...base, status: "noop", summary: "No Hermes roles present", changedFiles: [], details: [] };
+      const read = memoryFiles(ctx, roles, ctx.dryRun ? ["repair", "--dry-run"] : ["repair"]);
+      if ("error" in read) return { ...base, status: "blocked", summary: "Built-in memory files could not be repaired", changedFiles: [], details: [`blocked: ${read.error}`] };
+      const changed = read.files.filter((row) => row.state === "repaired" || row.state === "would-repair");
+      const stuck = read.files.filter((row) => row.state === "unwritable");
+      const details = [
+        ...changed.map((row) => `${ctx.dryRun ? "would repair" : "repaired"} ${row.path}${row.backup ? ` (old text kept at ${row.backup})` : ""}`),
+        ...stuck.map((row) => `blocked: ${row.path}: ${row.reason}`),
+        ...(stuck.length ? ["Text an agent wrote is never cut; ask that agent to shorten its long entry"] : []),
+      ];
+      return {
+        ...base,
+        status: stuck.length ? "blocked" : changed.length ? (ctx.dryRun ? "skipped" : "applied") : "noop",
+        summary: stuck.length
+          ? `${stuck.length} memory file(s) could not be repaired`
+          : changed.length ? `${ctx.dryRun ? "Would make" : "Made"} ${changed.length} memory file(s) writable again` : "No changes required",
+        changedFiles: changed.map((row) => row.path),
         details,
       };
     },

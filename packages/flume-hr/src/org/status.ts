@@ -192,6 +192,8 @@ const RULE_DOMAIN: Readonly<Record<string, FleetStatusDomain>> = Object.freeze({
   "notebook.capture-receipts": "project_binding",
   // Generated profile tree.
   "hermes.runtime-singleton": "profile",
+  // Built-in memory an agent can still write to.
+  "hermes.memory-writable": "profile",
   "hermes.profile-wiring": "profile",
   "hermes.delta-list-override": "profile",
   // Ignored role-local runtime bytes.

@@ -18,6 +18,7 @@
     "hermes.untracked-runtimes",
     "systemd.sentinel",
     "hermes.runtime-singleton",
+    "hermes.memory-writable",
     "hermes.role-declaration",
     "hermes.fleet-config",
     "hermes.bloodbank-toolsets",
