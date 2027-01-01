@@ -1,5 +1,4 @@
 import type { CommandContext } from "../engine/Command";
-import type { TrustedCopierIdentity } from "../kernel/preflight";
 
 /**
  * Context for the hermes-agent recipe. Extends the base CommandContext with
@@ -34,25 +33,6 @@ export interface HermesAgentContext extends CommandContext {
   skipPlane?: boolean;
   /** The service manager's platform (`hostPlatform()`); a launchd host defers to `hermes gateway install`. */
   hostPlatform?: NodeJS.Platform;
-
-  // MCP apply paths render and prove local lifecycle state first. The selected
-  // external scripts run only from the owning recipe/project transaction after
-  // that eligibility audit, then a read-only postcondition audit verifies the
-  // result. CLI callers that omit this block retain their existing sequencing.
-  deferredExternalEffects?: {
-    ticketBoard: boolean;
-    systemd: boolean;
-    owner: "hermes" | "project";
-  };
-  // MCP provisioning defers host-global config/profile/fleet writes until the
-  // freshly rendered repo-local projection has passed its structural
-  // eligibility gate. This private flag is set only while that deferred host
-  // phase is actually being applied.
-  applyingDeferredHostEffects?: boolean;
-  // MCP apply resolves and attests Copier before any mutation. The render
-  // command revalidates this identity and invokes its canonical absolute path;
-  // it must never resolve PATH a second time.
-  trustedCopier?: TrustedCopierIdentity;
 
   // --- derived after copier runs ---
   agentId?: string;           // <targetRepo>-<role>

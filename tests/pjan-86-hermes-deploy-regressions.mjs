@@ -1039,7 +1039,6 @@ for(const name of ['state.db','kanban.db'])writeFileSync(join(dir,'runtime',name
   const copier = readFileSync(join(root, "packages", "flume-hr", "src", "hire", "RunCopierTemplate.ts"), "utf8");
   const configBootstrap = readFileSync(join(root, "packages", "flume-hr", "src", "hire", "EnsureTemplateConfig.ts"), "utf8");
   const optionValidation = readFileSync(join(root, "packages", "flume-hr", "src", "hire", "ValidateHermesOptions.ts"), "utf8");
-  const externalEffects = readFileSync(join(root, "packages", "flume-hr", "src", "hire", "ApplyDeferredExternalEffects.ts"), "utf8");
   const summary = readFileSync(join(root, "packages", "flume-hr", "src", "hire", "PrintHermesSummary.ts"), "utf8");
   const ingredients = recipe.match(/const ingredients = \[([\s\S]*?)\] as const;/)?.[1] ?? "";
   assert.doesNotMatch(ingredients, /PrintHermesSummary/, "summary must not run before lifecycle postconditions");
@@ -1075,7 +1074,6 @@ for(const name of ['state.db','kanban.db'])writeFileSync(join(dir,'runtime',name
   assert.match(optionValidation, /const stats = lstatSync\(path\)/);
   assert.match(optionValidation, /!stats\.isFile\(\)/);
   assert.match(optionValidation, /stats\.nlink !== 1/);
-  assert.doesNotMatch(externalEffects, /20-runtime-repo\.sh|selected\.runtimeRepo/);
   assert.doesNotMatch(summary, /@clack\/prompts|Provisioned|\bDone\.|runtime\s+gh:/);
 } finally {
   if (openSocketServer) {

@@ -14,10 +14,10 @@ const bundle = join(root, ".pjan17-hire-bindings.mjs");
 const source = "packages/flume-hr/src/hire/";
 const savedEnv = { ...process.env };
 try {
-  buildSync({ stdin: { contents: ["PromptForAgentConfig", "ValidateHermesOptions", "RunCopierTemplate", "HireRecipe", "ApplyDeferredExternalEffects"].map(name =>
+  buildSync({ stdin: { contents: ["PromptForAgentConfig", "ValidateHermesOptions", "RunCopierTemplate", "HireRecipe"].map(name =>
     `export * from ${JSON.stringify(join(root, source, `${name}.ts`))};`).join("\n"), resolveDir: root },
     bundle: true, platform: "node", format: "esm", packages: "external", outfile: bundle, logLevel: "silent" });
-  const { resolveHireTicketProvider, PromptForAgentConfig, ValidateHermesOptions, RunCopierTemplate, HireRecipe, ApplyDeferredExternalEffects } = await import(pathToFileURL(bundle));
+  const { resolveHireTicketProvider, PromptForAgentConfig, ValidateHermesOptions, RunCopierTemplate, HireRecipe } = await import(pathToFileURL(bundle));
   const copier = spawnSync("which", ["copier"], { encoding: "utf8" });
   assert.equal(copier.status, 0, copier.stderr);
   const bin = join(scratch, "bin"), home = join(scratch, "home");
@@ -135,7 +135,7 @@ process.exit(step.status===0?42:98);
           assert.match(step.stderr, /SKIPPED/);
           assert.equal(existsSync(marker), false, `${provider}: no adapter invocation`);
           assert.deepEqual(after, binding, `${provider}: canonical skipped binding retained`);
-          // Also enforce the negative grant for direct render and deferred callers.
+          // Also enforce the negative grant for direct render callers.
           const direct = { ...ctx, dryRun: true, roleDir: undefined, skipPlane: false };
           // The failed hire was undone, so occupy the role directory on purpose.
           const occupied = join(dir, "agents/hermes/pm");
@@ -143,10 +143,6 @@ process.exit(step.status===0?42:98);
           mkdirSync(occupied, { recursive: true }); writeFileSync(join(occupied, "role.yaml"), "role: pm\n");
           assert.equal((await new RunCopierTemplate(direct).invoke()).success, false, "occupied render fails safely");
           assert.equal(direct.skipPlane, true);
-          const deferred = await new ApplyDeferredExternalEffects({ ...ctx, skipPlane: false,
-            deferredExternalEffects: { ticketBoard: true, systemd: false, owner: "hermes" } }).invoke();
-          assert.equal(deferred.success, true); assert.equal(deferred.outcome, "unchanged");
-          assert.equal(existsSync(marker), false);
         } else {
           assert.equal(grant.skip, "0"); assert.equal(grant.credentials.length, 3);
           assert.equal(readFileSync(marker, "utf8"), "called", `${provider}: positive adapter control`);

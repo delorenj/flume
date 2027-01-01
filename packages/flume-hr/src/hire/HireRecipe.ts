@@ -9,8 +9,6 @@ import { UntrackHermesRuntimes } from "./UntrackHermesRuntimes";
 import { WireTelegram } from "./WireTelegram";
 import { WireEmail } from "./WireEmail";
 import { PrintHermesSummary } from "./PrintHermesSummary";
-import { ApplyDeferredExternalEffects } from "./ApplyDeferredExternalEffects";
-import { ApplyDeferredHostEffects } from "./ApplyDeferredHostEffects";
 import type { HermesAgentContext } from "./types";
 import { createHermesChecks } from "../parity/rules";
 import { probeProjectContracts } from "../kernel/project-contract";
@@ -21,7 +19,6 @@ import { provisionMemberCredential } from "./MemberGatewayCredential";
 import { HireTransaction } from "./HireTransaction";
 import YAML from "yaml";
 import { changedTreePaths, snapshotTree } from "../utils/tree-diff";
-import { preflightRenderedHermes } from "../kernel/preflight";
 import { hostPlatform, isLaunchdHost, LAUNCHD_GATEWAY_INSTALL, LAUNCHD_GATEWAY_LABEL } from "../kernel/host-platform";
 
 /** What a launchd host defers instead of systemd units: the one multiplexed LaunchAgent, installed by Hermes. */
@@ -197,53 +194,6 @@ export class HireRecipe extends Recipe {
         errors.push(result.message || `${CommandClass.name} ${status}`);
         break;
       }
-
-      // Copier's trusted, version-locked inputs were attested before launch.
-      // Validate its repo-local projection before any deferred config/profile/
-      // fleet effect runs, so a structural lifecycle failure cannot first be
-      // discovered after host state has changed.
-      if (!ctx.dryRun && CommandClass === RunCopierTemplate && (ctx as HermesAgentContext).deferredExternalEffects) {
-        const hermesContext = ctx as HermesAgentContext;
-        const eligibility = hermesContext.roleDir
-          && hermesContext.targetRepo
-          && hermesContext.role
-          && hermesContext.agentId
-          ? preflightRenderedHermes({
-              pjanglerRoot: ctx.pjanglerRoot,
-              targetDir: ctx.targetDir,
-              roleDir: hermesContext.roleDir,
-              targetRepo: hermesContext.targetRepo,
-              role: hermesContext.role,
-              agentId: hermesContext.agentId,
-            })
-          : { ok: false, error: "Hermes render did not establish role identity" };
-        phases.push({
-          id: "hermes.rendered-eligibility",
-          status: eligibility.ok ? "unchanged" : "failed",
-          changedFiles: [],
-          message: eligibility.ok ? "Rendered Hermes lifecycle eligibility passed" : eligibility.error,
-        });
-        if (!eligibility.ok) {
-          errors.push(`hermes.rendered-eligibility: ${eligibility.error ?? "unknown eligibility failure"}`);
-          break;
-        }
-
-        const beforeHost = snapshotTree(ctx.targetDir);
-        const host = await new ApplyDeferredHostEffects(ctx).invoke();
-        const hostChanges = changedTreePaths(ctx.targetDir, beforeHost, snapshotTree(ctx.targetDir));
-        phases.push({
-          id: "hermes.host-effects",
-          status: host.success ? (hostChanges.length ? "changed" : "unchanged") : "failed",
-          changedFiles: host.success ? hostChanges : [],
-          message: host.message || undefined,
-        });
-        changedFiles.push(...hostChanges);
-        if (host.message) logs.push(host.message);
-        if (!host.success) {
-          errors.push(host.message || "Deferred Hermes host effects failed");
-          break;
-        }
-      }
     }
 
     if (errors.length && transaction) {
@@ -304,34 +254,8 @@ export class HireRecipe extends Recipe {
       return mergeInitResults(this.metadata.id, true, [localResult, await summaryResult(ctx)]);
     }
 
-    const selected = hermesContext.deferredExternalEffects;
-    // The Project recipe owns external dispatch and the whole-project audit for
-    // MCP project transactions. It is the only caller that returns before this
-    // recipe's final direct-command presentation.
-    if (selected?.owner === "project" || (ctx.quiet && !selected)) return localResult;
-
-    let appliedResult = localResult;
-    if (selected?.owner === "hermes" && (selected.ticketBoard || selected.systemd)) {
-      const beforeExternal = snapshotTree(ctx.targetDir);
-      const external = await new ApplyDeferredExternalEffects(ctx).invoke();
-      const externalChanges = changedTreePaths(ctx.targetDir, beforeExternal, snapshotTree(ctx.targetDir));
-      const externalResult: RecipeInitResult = {
-        recipeId: this.metadata.id,
-        ok: external.success,
-        dryRun: false,
-        changedFiles: externalChanges,
-        logs: external.message ? [external.message] : [],
-        errors: external.success ? [] : [external.message || "Deferred Hermes external effects failed"],
-        phases: [{
-          id: "hermes.external-effects",
-          status: external.success ? "changed" : "failed",
-          changedFiles: external.success ? externalChanges : [],
-          message: external.message || undefined,
-        }],
-      };
-      appliedResult = mergeInitResults(this.metadata.id, false, [localResult, externalResult]);
-      if (!externalResult.ok) return appliedResult;
-    }
+    // A quiet caller reads the result itself; it gets no audit or presentation.
+    if (ctx.quiet) return localResult;
 
     // Copier exit zero is not deployment success. Re-audit every employee-owned
     // invariant, then ASK pjangler about the two project contracts this command
@@ -364,7 +288,7 @@ export class HireRecipe extends Recipe {
             : "hire postcondition audit passed",
       }],
     };
-    const verifiedResult = mergeInitResults(this.metadata.id, false, [appliedResult, verification]);
+    const verifiedResult = mergeInitResults(this.metadata.id, false, [localResult, verification]);
     if (!verification.ok) {
       hermesContext.deploymentOutcome = "failed";
       return verifiedResult;

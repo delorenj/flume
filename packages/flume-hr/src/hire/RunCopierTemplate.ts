@@ -11,7 +11,6 @@ import { HERMES_AGENT_TEMPLATE, deriveAgentId, deriveProfileName, type HermesAge
 import { normalizeAgentRole, resolveContainedPath, resolveFlumeRoot } from "../kernel/paths";
 import { composeSoul, projectBankFor, soulIsReplaceable, soulRolesDir } from "../parity/rules";
 import { readRoleDeclaration } from "../workforce/role";
-import { verifyTrustedCopierIdentity } from "../kernel/preflight";
 import { existingRoleRefusal } from "./ValidateHermesOptions";
 import { resolveHireTicketBinding } from "./PromptForAgentConfig";
 import { copierRegistryPath, preserveCopierRegistryComments } from "./PreserveRegistryComments";
@@ -23,27 +22,12 @@ const TICKET_PROVIDER_CREDENTIAL_KEYS = new Set([
   "LINEAR_API_KEY",
 ]);
 
-const INTERACTIVE_CHANNEL_CREDENTIAL_KEYS = new Set([
-  "TELEGRAM_BOT_TOKEN",
-  "SLACK_BOT_TOKEN",
-  "SLACK_APP_TOKEN",
-  "CF_EMAIL_ROUTING_TOKEN",
-]);
-
 export function scrubTicketProviderCredentials(env: NodeJS.ProcessEnv): void {
   for (const key of Object.keys(env)) {
     if (TICKET_PROVIDER_CREDENTIAL_KEYS.has(key) || /^PLANE_[A-Z0-9_]+_API_KEY$/.test(key)) {
       delete env[key];
     }
   }
-}
-
-export function scrubInteractiveChannelCredentials(env: NodeJS.ProcessEnv): void {
-  for (const key of INTERACTIVE_CHANNEL_CREDENTIAL_KEYS) delete env[key];
-  // MCP has no positive Slack grant. Remove ambient opt-in switches as well as
-  // credentials so the non-interactive child cannot be armed indirectly.
-  delete env.ENABLE_SLACK;
-  delete env.WIRE_SLACK;
 }
 
 export function registerRenderedAgent(ctx: HermesAgentContext, roleDir: string, role: string, renderedAgentId: unknown): void {
@@ -163,27 +147,14 @@ export class RunCopierTemplate extends Command {
     if (nonInteractiveRefusal) {
       return { success: false, outcome: "failed", message: nonInteractiveRefusal };
     }
-    const trustedCopierRequired = Boolean(ctx.deferredExternalEffects && !ctx.dryRun);
-    if (trustedCopierRequired && !ctx.trustedCopier) {
+    const which = spawnSync("which", ["copier"], { encoding: "utf8" });
+    if (which.status !== 0) {
       return {
         success: false,
         outcome: "failed",
-        message: "MCP Hermes apply requires a preflight-attested Copier identity",
+        message:
+          "✗ copier not found on PATH.  Install with: `uv tool install copier` or `pip install copier`",
       };
-    }
-    // Interactive CLI callers retain their historical PATH behavior. MCP
-    // apply has an identity and therefore must not execute `which` or resolve
-    // PATH again after the handler's read-only preflight.
-    if (!ctx.trustedCopier) {
-      const which = spawnSync("which", ["copier"], { encoding: "utf8" });
-      if (which.status !== 0) {
-        return {
-          success: false,
-          outcome: "failed",
-          message:
-            "✗ copier not found on PATH.  Install with: `uv tool install copier` or `pip install copier`",
-        };
-      }
     }
 
     // Idempotency: non-interactive mode never turns consent to defaults into
@@ -213,22 +184,19 @@ export class RunCopierTemplate extends Command {
       ...process.env,
       SKIP_TELEGRAM: "1",
       SKIP_EMAIL: "1",
-      SKIP_SLACK: ctx.deferredExternalEffects ? "1" : "0",
+      SKIP_SLACK: "0",
       // Fresh project targets do not have their own .git directory until the
       // project transaction's final phase. Pin scripts to the caller-resolved
       // root so they can never climb into an enclosing checkout.
       PJANGLER_PROJECT_ROOT: ctx.targetDir,
-      // Config, fleet env/profile, and registry are host-global state. MCP
-      // renders repo-local files first and executes those scripts only after a
-      // structural lifecycle gate has accepted the render.
-      SKIP_HOST_STATE: ctx.deferredExternalEffects ? "1" : "0",
+      // Config, fleet env/profile, and registry are host-global state.
+      SKIP_HOST_STATE: "0",
       // The legacy script/env name now owns only ignored role-local runtime
-      // setup. Structured transactions defer it until rendered eligibility;
-      // ordinary CLI deploys always run it and no flag can create a remote repo.
-      SKIP_RUNTIME_REPO: ctx.deferredExternalEffects ? "1" : "0",
-      SKIP_PLANE: ctx.deferredExternalEffects ? "1" : ctx.skipPlane ? "1" : "0",
+      // setup: every hire runs it and no flag can create a remote repo.
+      SKIP_RUNTIME_REPO: "0",
+      SKIP_PLANE: ctx.skipPlane ? "1" : "0",
       SKIP_BLOODBANK: "1",
-      SKIP_SYSTEMD: ctx.deferredExternalEffects ? "1" : ctx.skipSystemd ? "1" : "0",
+      SKIP_SYSTEMD: ctx.skipSystemd ? "1" : "0",
       // Hiring into a repo is the operator's explicit choice of that repo, so its
       // own mise config is trusted for the template's scripts. Without this, a
       // repo nobody had `mise trust`ed failed the hire at the profile step
@@ -238,16 +206,7 @@ export class RunCopierTemplate extends Command {
     // The template reads board_scope from role.yaml at its registry step;
     // this env pin also guards scripts run during the Copier task sequence.
     if (advisory) env.BOARD_SCOPE = "advisory";
-    if (ctx.deferredExternalEffects) scrubInteractiveChannelCredentials(env);
-    if (ctx.deferredExternalEffects || ctx.skipPlane) scrubTicketProviderCredentials(env);
-    if (ctx.trustedCopier) {
-      // The attested UV interpreter must resolve packages from its own venv;
-      // ambient Python path injection would otherwise bypass package hashes.
-      delete env.PYTHONHOME;
-      delete env.PYTHONPATH;
-      env.PYTHONNOUSERSITE = "1";
-      env.PYTHONSAFEPATH = "1";
-    }
+    if (ctx.skipPlane) scrubTicketProviderCredentials(env);
 
     // Prefer a local template checkout (if present) so fixes propagate
     // immediately without waiting for a GitHub push. Resolve against $HOME so
@@ -295,33 +254,16 @@ export class RunCopierTemplate extends Command {
         success: true,
         outcome: "planned",
         filePath: roleDir,
-        message: this.formatMessage(`Would run: ${ctx.trustedCopier?.executable ?? "copier"} ${args.join(" ")}\n  then compose SOUL.md from ${soulRolesDir(resolveFlumeRoot())}/${safeRole}.md`),
+        message: this.formatMessage(`Would run: copier ${args.join(" ")}\n  then compose SOUL.md from ${soulRolesDir(resolveFlumeRoot())}/${safeRole}.md`),
       };
-    }
-
-    // Revalidate at the last effect-free boundary. A launcher, interpreter,
-    // receipt, RECORD, metadata, or package replacement after MCP preflight is
-    // rejected before mkdir, config, provider, systemd, or any subprocess.
-    if (ctx.trustedCopier) {
-      const verified = verifyTrustedCopierIdentity(ctx.trustedCopier);
-      if (!verified.ok) {
-        return {
-          success: false,
-          outcome: "failed",
-          message: `Copier provenance revalidation failed: ${verified.error ?? "unknown identity failure"}`,
-        };
-      }
     }
 
     const copierLabel = `copier copy (agents/hermes/${safeRole})`;
     if (!ctx.quiet) p.log.step(`Running ${copierLabel}`);
-    const copierExecutable = ctx.trustedCopier?.executable ?? "copier";
     let restoreRegistryComments: (() => Promise<void>) | undefined;
     try {
-      if (!ctx.deferredExternalEffects) {
-        env.REGISTRY_FILE = copierRegistryPath(env);
-        restoreRegistryComments = await preserveCopierRegistryComments(env.REGISTRY_FILE);
-      }
+      env.REGISTRY_FILE = copierRegistryPath(env);
+      restoreRegistryComments = await preserveCopierRegistryComments(env.REGISTRY_FILE);
     } catch (error) {
       if (!ctx.quiet) p.log.error("✗ registry preflight failed");
       return { success: false, outcome: "failed", message: `Registry preflight: ${error instanceof Error ? error.message : String(error)}` };
@@ -331,7 +273,7 @@ export class RunCopierTemplate extends Command {
     // Without --defaults Copier asks its questions on this terminal, so the
     // human sets the pace. Otherwise its tasks (profile, board, systemd) run
     // unattended: they get a heartbeat and a bound instead of a frozen spinner.
-    const result = await runStep(copierExecutable, args, {
+    const result = await runStep("copier", args, {
       label: copierLabel,
       env,
       cwd: ctx.targetDir,
@@ -363,8 +305,8 @@ export class RunCopierTemplate extends Command {
       const current = readFileSync(roleManifest, "utf8");
       const document = YAML.parseDocument(current);
       if (document.errors.length) throw document.errors[0];
-      document.setIn(["deployment", "local_only"], ctx.deferredExternalEffects ? true : Boolean(ctx.local));
-      document.setIn(["deployment", "systemd"], ctx.deferredExternalEffects ? "deferred" : ctx.skipSystemd ? "deferred" : "required");
+      document.setIn(["deployment", "local_only"], Boolean(ctx.local));
+      document.setIn(["deployment", "systemd"], ctx.skipSystemd ? "deferred" : "required");
       const next = String(document);
       if (next !== current) writeFileSync(roleManifest, next, "utf8");
       registerRenderedAgent(ctx, roleDir, safeRole, document.get("agent_id"));
