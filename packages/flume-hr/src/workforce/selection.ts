@@ -173,6 +173,20 @@ export async function preflightRoleSelection(profile: string, deskPath: string, 
   }
 }
 
+/** Another writer moved the desk or the selection under the sync; Skillex keeps its work and asks for another run. */
+const MOVED = new Set(["E_PROFILE_CHANGED", "E_PROFILE_INTENT_CHANGED"]);
+const RETRY_AFTER_MS = [250, 1000, 3000];
+
+/** What an interrupted sync needs, by hand. Any run of the same sync, ours included, recovers it first. */
+export function selectionRecoveryCommand(profile: string, project: string): string {
+  return `skillex profile sync ${profile} --project ${project} --skillex-only`;
+}
+
+/** A sync stopped part way and nothing else is wrong with the desk: the next sync repairs it. */
+export function onlyRecoveryPending(report: { data?: { pending?: boolean } | null; findings: readonly Diagnostic[] }): boolean {
+  return Boolean(report.data?.pending) && report.findings.every(finding => finding.severity !== "error");
+}
+
 export interface RoleSelectionResult {
   project: string;
   manifestChanged: boolean;
@@ -195,15 +209,27 @@ export async function applyRoleSelection(profile: string, plan: RoleSelectionPla
     if (error instanceof SkillexError) throw new Error(`Skillex could not save the role selection for ${profile} (exit ${error.exit}): ${describe(error.findings)}`);
     throw error;
   }
-  const synced = await syncProfile(profile, { ...options, project: plan.project, skillexOnly: true });
-  if (!synced.ok) throw new Error(`Skillex refused the role selection for ${profile} (exit ${synced.exit}): ${describe(synced.findings)}`);
+  const sync = () => syncProfile(profile, { ...options, project: plan.project, skillexOnly: true });
+  let synced = await sync();
+  const applied = [...(synced.data?.applied ?? [])];
+  for (const delay of RETRY_AFTER_MS) {
+    if (synced.ok || !synced.findings.some(finding => MOVED.has(finding.code))) break;
+    await new Promise(resolve => setTimeout(resolve, delay));
+    synced = await sync();
+    applied.push(...(synced.data?.applied ?? []));
+  }
+  if (!synced.ok) {
+    const recovery = synced.data?.pending || synced.findings.some(finding => finding.code === "E_PROFILE_PARTIAL")
+      ? `; recover with: ${selectionRecoveryCommand(profile, plan.project)}` : "";
+    throw new Error(`Skillex refused the role selection for ${profile} (exit ${synced.exit}): ${describe(synced.findings)}${recovery}`);
+  }
   // Convergence proof: a second observation must plan nothing.
   const shown = await showProfile(profile, { ...options, project: plan.project });
   const pending = shown.data?.changes ?? [];
   if (!shown.ok || pending.length) {
     throw new Error(`Skillex did not converge ${profile} on its role selection (exit ${shown.exit}): ${describe(shown.findings)} ${pending.map(change => `${change.action} ${change.path}`).join("; ")}`.trim());
   }
-  return { project: plan.project, manifestChanged, applied: (synced.data?.applied ?? []).map(change => `${change.action}${change.name ? ` ${change.name}` : ""}`) };
+  return { project: plan.project, manifestChanged, applied: applied.map(change => `${change.action}${change.name ? ` ${change.name}` : ""}`) };
 }
 
 export interface RoleSelectionPreview {
@@ -227,7 +253,7 @@ export async function previewRoleSelection(profile: string, plan: RoleSelectionP
   let changes: string[] | null = null;
   if (manifestChange === "none" && existsSync(join(ctx.hermesRoot, "profiles", profile))) {
     const planned = await syncProfile(profile, { ...options, project: plan.project, skillexOnly: true, dryRun: true });
-    if (!planned.ok) throw new Error(`Skillex refused the role selection for ${profile} (exit ${planned.exit}): ${describe(planned.findings)}`);
+    if (!planned.ok && !onlyRecoveryPending(planned)) throw new Error(`Skillex refused the role selection for ${profile} (exit ${planned.exit}): ${describe(planned.findings)}`);
     changes = (planned.data?.changes ?? []).map(change => `${change.action} ${change.path}`);
   }
   return { project: plan.project, manifest: plan.manifest, manifestChange, changes };

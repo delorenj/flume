@@ -257,6 +257,40 @@ try{
   partial.contract.skills={set:'second'};partial.contract.charter.purpose='Recovered charter';partial.save();
   await withLock('skillex:activation:v2',async()=>{const failed=partial.run(['onboard','--definition',partial.definition,'--json']);assert.notEqual(failed.status,0);assert.match(failed.stdout,/Partial specialist projection/);},{home:partial.home,stateHome:partial.env.XDG_STATE_HOME});
   const recovered=partial.json(partial.run(['onboard','--employee','specialist','--json']));assert.deepEqual(recovered.skills,['beta']);assert.ok(partial.json(partial.run(['audit','--employee','specialist','--json'])).ok);assert.equal(partial.json(partial.run(['onboard','--employee','specialist','--json'])).changed,false);pass('real Skillex lock failure reports partial hire/refresh and converges after retry');
+  // FLUME-65: Hermes sets a home to 0700 the first time anything loads it. When that lands while Skillex links the
+  // new desk's skills, the desk no longer looks like the one the sync started on, and the sync stops part way.
+  const disturb=x=>{
+    const hook=join(x.dir,'disturb.mjs');
+    writeFileSync(hook,`import fs from 'node:fs';import {syncBuiltinESMExports} from 'node:module';
+const rename=fs.promises.rename;let links=0;
+fs.promises.rename=async(from,to)=>{const done=await rename(from,to);
+  if(String(from).endsWith('-new')&&String(to).includes('/profiles/specialist/skills/')&&!links++){
+    if(process.env.FIXTURE_DISTURB==='chmod')fs.chmodSync(process.env.FIXTURE_PROFILE,0o750);
+    else throw Object.assign(new Error('fixture: stopped after the first link'),{code:'EIO'});}
+  return done;};
+syncBuiltinESMExports();
+`);
+    return how=>({NODE_OPTIONS:`--import=${hook}`,FIXTURE_DISTURB:how,FIXTURE_PROFILE:x.profile});
+  };
+  const moved=await fixture('profile-moved');
+  const settled=moved.json(moved.run(['hire','--definition',moved.definition,'--json'],disturb(moved)('chmod')));
+  assert.equal(lstatSync(moved.profile).mode&0o777,0o750,'the fixture changed the desk during the sync');
+  assert.deepEqual(settled.selection.applied.filter(change=>change.startsWith('create ')).sort(),['create alpha','create global']);
+  assert.equal(moved.inspect().status,0);assert.ok(moved.json(moved.run(['audit','--employee','specialist','--json'])).ok);
+  pass('a desk that changes under the skill sync is synced again: the hire converges on its own');
+  const stopped=await fixture('sync-stopped');
+  const half=stopped.run(['hire','--definition',stopped.definition,'--json'],disturb(stopped)('stop'));
+  assert.notEqual(half.status,0);assert.match(half.stdout,/E_PROFILE_PARTIAL/);
+  const recovery=`recover with: skillex profile sync specialist --project ${join(stopped.profile,'.skillex-selection')} --skillex-only`;
+  assert.ok(JSON.parse(half.stdout).error.includes(recovery),half.stdout);
+  assert.match(stopped.inspect().stdout,/W_PROFILE_RECOVERY_PENDING/);
+  const halfway=tree(stopped.home),planned=stopped.json(stopped.run(['onboard','--employee','specialist','--dry-run','--json']));
+  assert.deepEqual(planned.selection.changes,[`recover ${join(stopped.profile,'skills')}`]);assert.deepEqual(tree(stopped.home),halfway);
+  stopped.json(stopped.run(['onboard','--employee','specialist','--json']));
+  assert.equal(stopped.inspect().status,0);assert.ok(stopped.json(stopped.run(['audit','--employee','specialist','--json'])).ok);
+  pass('a hire stopped part way names the exact recovery command, and onboard alone recovers the desk');
+  assert.equal(lstatSync(stopped.profile).mode&0o777,0o700,'a new desk starts with the mode Hermes gives a home');
+  pass('a new desk is private from the start, so the first Hermes process that loads it changes nothing');
   const fleetDefault=await fixture('fleet-bloodbank-default');
   fleetDefault.json(fleetDefault.run(['hire','--definition',fleetDefault.definition]));
   const freshRow=()=>YAML.parse(readFileSync(fleetDefault.registry,'utf8')).agents.specialist;

@@ -142,7 +142,8 @@ async function projectUnlocked(input:unknown, employee:string, profile:string, o
   // Read-only, so a dry run reports the refusal a real run would hit (and a real run hits it before any change).
   if(plan) await preflightRoleSelection(profile,desk,selected);
   if(options.dryRun) return {department:role.department,reports_to:superior,skills,chain:role.chain??null,overrides:[],selection:plan?await previewRoleSelection(profile,plan,selected):null};
-  mkdirSync(desk,{recursive:true});
+  // 0700 is what Hermes gives a home on first load; a later change would read as another desk to Skillex.
+  mkdirSync(desk,{recursive:true,mode:0o700});
   // A loadout makes the desk strict: discovery is pinned to the Skillex projection before Skillex
   // writes it (a strict sync refuses a generated config that still lists external roots).
   const configured=spawnSync("python3",[join(flume,"scripts/role-profile-config.py"),options.renderer??join(flume,"templates/hermes-agent/scripts/hermes-profile-config.py"),profile],

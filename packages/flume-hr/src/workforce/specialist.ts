@@ -15,7 +15,7 @@ import { employeeAccessEnv, employeeChildEnv } from "./launcher";
 import { resultFileFor, runMeteredChat } from "./token-report";
 import { withRegistryLock } from "./role";
 import { placementProblems, placementDrift, projectPlacement, resolvedSuperior } from "./placement";
-import { applyRoleSelection, auditRoleSelection, planRoleSelection, previewRoleSelection, type SelectionContext } from "./selection";
+import { applyRoleSelection, auditRoleSelection, onlyRecoveryPending, planRoleSelection, previewRoleSelection, selectionRecoveryCommand, type SelectionContext } from "./selection";
 import { validateNamedAgent } from "./validator";
 import { specialistPolicyRequest, specialistSchedulingRequest } from "./scheduling";
 import { provisionMemberCredential } from "../hire/MemberGatewayCredential";
@@ -195,8 +195,10 @@ function deskContractDiffers(p: Prepared): boolean {
 async function profileOwnership(p: Prepared): Promise<void> {
   if (!existsSync(p.profile) || !existsSync(join(p.profile, "skills"))) return;
   const shown = await showProfile(p.definition.id, { ...p.selection, registryRoot: p.selection.skillexRoot, project: p.plan.project, skillexOnly: true });
-  // Managed drift is repair work for onboarding; ownership refusals remain fatal.
-  if (!shown.ok && shown.exit !== ExitCode.DRIFT) throw new Error(`Profile skill ownership refused: ${shown.findings.map(f => `${f.code}: ${f.message}`).join("; ")}`);
+  // Managed drift and a sync that stopped part way are repair work for onboarding; ownership refusals remain fatal.
+  if (shown.ok || shown.exit === ExitCode.DRIFT || onlyRecoveryPending(shown)) return;
+  const recovery = shown.data?.pending ? `; recover with: ${selectionRecoveryCommand(p.definition.id, p.plan.project)}` : "";
+  throw new Error(`Profile skill ownership refused: ${shown.findings.map(f => `${f.code}: ${f.message}`).join("; ")}${recovery}`);
 }
 
 /** Hold the registry lock across an owning-definition edit and its onboarding refresh. */
