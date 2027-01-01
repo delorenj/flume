@@ -52,7 +52,7 @@ import { liveChannels, standingIdentity } from "../workforce/retired";
 import { withRegistryLock } from "../workforce/role";
 import { roleBloodbankEnabledText, withRoleGate, writeRoleGate } from "../workforce/role-gate";
 import { updateRegistryDocumentUnlocked } from "./PreserveRegistryComments";
-import { git, pushRepository } from "./repository";
+import { commitAndPush, commitByHand, git, pushRepository } from "./repository";
 
 export interface RetireChannel {
   platform: ChannelPlatform;
@@ -177,7 +177,6 @@ function planRoleGate(employeeId: string, row: Row, keep: boolean): RetireRoleGa
 function applyRoleGate(plan: RetireRoleGate & { path: string }, employeeId: string, reason: string): RetireRoleGate {
   const { path } = plan;
   const dir = dirname(path), file = basename(path);
-  const at = `git -C ${JSON.stringify(dir)}`;
   const message = `chore(agents): retire ${employeeId}`;
   let text: string;
   try { text = writeRoleGate(path, false); } catch (error) {
@@ -188,19 +187,16 @@ function applyRoleGate(plan: RetireRoleGate & { path: string }, employeeId: stri
     path, action: wrote ? "written" : "landed", detail: `${wrote ? "set bloodbank.enabled -> false in" : "bloodbank.enabled was already false in"} ${path} (${note})`, ...(command ? { command } : {}),
   });
   if (git(dir, ["ls-files", "--error-unmatch", "--", file]).status !== 0) return done("not tracked in a git repository, nothing to commit");
-  const commit = `${at} commit -m ${JSON.stringify(message)} -- ${file}`;
   const landing = gateLanding(dir, file, text);
-  let note = "already committed";
-  if (landing === "mixed") return done("not committed: the file also carries uncommitted edits that are not this run's", `${commit} && ${at} push`);
+  if (landing === "mixed") return done("not committed: the file also carries uncommitted edits that are not this run's", commitByHand(dir, [file], message));
   if (landing === "uncommitted") {
-    if (readFileSync(path, "utf8") !== text) return done("not committed: somebody edited the file just now", `${commit} && ${at} push`);
+    if (readFileSync(path, "utf8") !== text) return done("not committed: somebody edited the file just now", commitByHand(dir, [file], message));
     // Path-scoped: other agents' staged work in this repository is never swept into the commit.
-    const committed = git(dir, ["commit", "-q", "-m", `${message}\n\n${reason}. Written by flume retire so role.yaml and the registry row both say the employee is off the bus.`, "--", file]);
-    if (committed.status !== 0) return done(`not committed: ${(committed.stderr || committed.stdout).trim().split("\n")[0]}`, `${commit} && ${at} push`);
-    note = `commit ${git(dir, ["rev-parse", "--short", "HEAD"]).stdout.trim()}`;
+    const commit = commitAndPush(dir, [file], `${message}\n\n${reason}. Written by flume retire so role.yaml and the registry row both say the employee is off the bus.`);
+    return done(commit.ok ? commit.note : `not committed: ${commit.note}`, commit.command);
   }
   const pushed = pushRepository(dir);
-  return done(`${note}, ${pushed.note}`, pushed.command);
+  return done(`already committed, ${pushed.note}`, pushed.command);
 }
 
 function failure(base: Omit<RetireResult, "ok" | "errors">, errors: string[]): RetireResult {

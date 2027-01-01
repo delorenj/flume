@@ -14,6 +14,7 @@ import { createServer } from "node:http";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
+import { makeWorktreesOnly } from "./helpers/worktrees-only.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CLI = join(ROOT, "packages", "flume-hr", "dist", "index.js");
@@ -226,6 +227,28 @@ await check("role dir: path-scoped removal commit pushed; dirty and ignored file
   assert.ok(copy);
   assert.equal(readFileSync(join(f.fleetHome, "agents-retired", copy, "role.yaml"), "utf8"), "role: launch-director\nstatus: retired\n", "the uncommitted edit survives");
   assert.ok(existsSync(join(f.fleetHome, "agents-retired", copy, "runtime", "state.json")), "the ignored runtime survives");
+});
+
+await check("role dir in a worktrees-only repository: the removal is committed and pushed, and the shared checkout follows", async () => {
+  const f = fleet();
+  const shared = makeWorktreesOnly(f.repo);
+  shared.refuse("refused for now");
+  const first = await f.json(["offboard", "old-director", "--apply"]);
+  const refused = stepOf(first.body, "role-dir")[0];
+  assert.equal(refused.action, "failed");
+  assert.match(refused.detail, /refused for now/u);
+  assert.ok(f.agents()["old-director"], "the row stays for the next run");
+  assert.equal(readFileSync(join(f.roleDir, "role.yaml"), "utf8"), "role: launch-director\nstatus: retired\n", "and so does the directory, edits included");
+  assert.equal(f.g(f.repo, "diff", "--cached", "--name-only"), "README.md\n", "no half-finished removal is left staged");
+  shared.refuse("");
+  const { body, status } = await f.json(["offboard", "old-director", "--apply"]);
+  assert.equal(status, 0, JSON.stringify(body, null, 2));
+  const role = stepOf(body, "role-dir")[0];
+  assert.equal(role.action, "done", JSON.stringify(role));
+  assert.match(role.detail, /\(commit [0-9a-f]{7}, pushed\)/u);
+  assert.ok(!existsSync(f.roleDir));
+  assert.match(f.g(f.repo, "show", "--name-status", "--format=%s", "HEAD"), /^chore\(agents\): offboard old-director\n\nD\tagents\/hermes\/launch-director\/role\.yaml\n$/u);
+  shared.settled(["README.md"]);
 });
 
 await check("--keep-role-dir leaves the role directory and says so", async () => {

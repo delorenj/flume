@@ -47,7 +47,7 @@ import { lifecycleDrift, rowLifecycle } from "../workforce/registry-lifecycle";
 import { withRegistryLock } from "../workforce/role";
 import { provisionMemberCredential } from "./MemberGatewayCredential";
 import { updateRegistryDocumentUnlocked } from "./PreserveRegistryComments";
-import { git, pushRepository } from "./repository";
+import { commitAndPush, git } from "./repository";
 
 export type RehireAction = "done" | "would" | "skipped" | "failed" | "next-action";
 
@@ -212,12 +212,10 @@ function commitRoleDir(roleDir: string, employeeId: string, reason: string, arch
   }
   const message = `chore(agents): rehire ${employeeId}\n\n${reason}. Restored by flume rehire from ${archive.path}${sha ? `; undoes ${sha}` : ""}.`;
   // Path-scoped: other agents' staged work in this repository is never swept into the commit.
-  const committed = git(repo, ["commit", "-q", "-m", message, "--", rel]);
-  if (committed.status !== 0) return { step: "commit", action: "failed", detail: `git commit in ${repo}: ${(committed.stderr || committed.stdout).trim()}`, command: `git -C ${JSON.stringify(repo)} commit -- ${rel}` };
-  const head = git(repo, ["rev-parse", "--short", "HEAD"]).stdout.trim();
-  const pushed = pushRepository(repo);
-  const detail = `${rel} in ${repo} (commit ${head}, ${pushed.note})`;
-  return pushed.command ? { step: "commit", action: "next-action", detail, command: pushed.command } : { step: "commit", action: "done", detail };
+  const commit = commitAndPush(repo, [rel], message);
+  if (!commit.ok) return { step: "commit", action: "failed", detail: `git commit in ${repo}: ${commit.note}`, command: commit.command };
+  const detail = `${rel} in ${repo} (${commit.note})`;
+  return commit.command ? { step: "commit", action: "next-action", detail, command: commit.command } : { step: "commit", action: "done", detail };
 }
 
 // ---------------------------------------------------------------------------------------------

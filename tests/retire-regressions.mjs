@@ -12,6 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
+import { makeWorktreesOnly } from "./helpers/worktrees-only.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CLI = join(ROOT, "packages", "flume-hr", "dist", "index.js");
@@ -391,6 +392,78 @@ await check("a repository without a remote is done once the gate is committed", 
   const first = (await f.retire("--apply")).body;
   assert.equal(first.roleGate.command, undefined, JSON.stringify(first.roleGate));
   assert.equal((await f.retire()).body.alreadyRetired, true);
+});
+
+// ---- a repository whose shared checkout refuses commits ---------------------------------------------
+
+/** Somebody else lands a change on main from their own clone. */
+function landElsewhere(f, file, text) {
+  const clone = join(f.home, `clone-${file}`);
+  f.git("clone", "-q", f.remote, clone);
+  writeFileSync(join(clone, file), text);
+  f.git("-C", clone, "add", "-A");
+  f.git("-C", clone, "commit", "-qm", `their ${file}`);
+  f.git("-C", clone, "push", "-q");
+}
+
+await check("worktrees-only: the gate is committed in a throwaway worktree, pushed, and the shared checkout follows", async () => {
+  const f = roleInGit();
+  const shared = makeWorktreesOnly(f.repo, f.env);
+  landElsewhere(f, "news.md", "main moved on\n");
+  const { body } = await f.retire("--apply");
+  assert.equal(body.roleGate.action, "written");
+  assert.match(body.roleGate.detail, /\(commit [0-9a-f]{7}, pushed\)$/u);
+  assert.equal(body.roleGate.command, undefined);
+  assert.match(f.pushed(), /enabled: false/u);
+  assert.equal(f.git("show", "--name-only", "--format=%s", "HEAD"), "chore(agents): retire demo-pm\n\nagents/hermes/pm/role.yaml\n");
+  shared.settled();
+  assert.equal((await f.retire()).body.alreadyRetired, true);
+});
+
+await check("worktrees-only: a push that failed leaves no local commit on the shared main, and the next run finishes", async () => {
+  const f = roleInGit();
+  const shared = makeWorktreesOnly(f.repo, f.env);
+  const head = f.git("rev-parse", "HEAD");
+  f.git("remote", "set-url", "origin", `${f.remote}-gone`);
+  const first = (await f.retire("--apply")).body;
+  assert.match(first.roleGate.detail, /commit [0-9a-f]{7}, push failed: /u);
+  assert.match(first.roleGate.command, / push origin [0-9a-f]{40}:refs\/heads\/main && .* merge --ff-only /u);
+  assert.equal(f.git("rev-parse", "HEAD"), head);
+  f.git("remote", "set-url", "origin", f.remote);
+  assert.match((await f.retire("--apply")).body.roleGate.detail, /commit [0-9a-f]{7}, pushed/u);
+  shared.settled();
+});
+
+await check("worktrees-only: the repository's hook still judges the commit, and the command printed is one it accepts", async () => {
+  const f = roleInGit();
+  const shared = makeWorktreesOnly(f.repo, f.env);
+  shared.refuse("this looks like a secret");
+  const { roleGate } = (await f.retire("--apply")).body;
+  assert.match(roleGate.detail, /not committed: this looks like a secret/u);
+  shared.refuse("");
+  const byHand = spawnSync("sh", ["-c", roleGate.command], { cwd: f.home, env: f.env, encoding: "utf8" });
+  assert.equal(byHand.status, 0, `${roleGate.command}\n${byHand.stderr}`);
+  assert.match(f.pushed(), /enabled: false/u);
+  // The commit is upstream and the shared checkout is not on it yet: the next run only brings it there.
+  const count = f.git("rev-list", "--count", "origin/main");
+  assert.match((await f.retire("--apply")).body.roleGate.detail, /already on refs\/remotes\/origin\/main/u);
+  assert.equal(f.git("rev-list", "--count", "origin/main"), count);
+  shared.settled();
+});
+
+await check("worktrees-only: somebody's edit in the shared checkout is not touched when main moved under it", async () => {
+  const f = roleInGit();
+  writeFileSync(join(f.repo, "notes.md"), "first\n");
+  f.git("add", "notes.md"); f.git("commit", "-qm", "notes"); f.git("push", "-q");
+  makeWorktreesOnly(f.repo, f.env);
+  landElsewhere(f, "notes.md", "theirs\n");
+  writeFileSync(join(f.repo, "notes.md"), "mine, not committed\n");
+  const { roleGate } = (await f.retire("--apply")).body;
+  assert.match(roleGate.detail, /commit [0-9a-f]{7}, pushed; the shared checkout is not on it yet: /u);
+  assert.match(roleGate.command, / merge --ff-only refs\/remotes\/origin\/main$/u);
+  assert.match(f.pushed(), /enabled: false/u);
+  assert.equal(readFileSync(join(f.repo, "notes.md"), "utf8"), "mine, not committed\n");
+  assert.match(readFileSync(f.path, "utf8"), /enabled: false/u);
 });
 
 await check("a row with no bloodbank block is reported as already unroutable, and its claim is still removed", async () => {

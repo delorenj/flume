@@ -18,6 +18,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { join, resolve } from "node:path";
 import YAML from "yaml";
 import { fakeCloudflare, writeFakeGateway, writeFakeOp } from "./lifecycle-fixtures.mjs";
+import { makeWorktreesOnly } from "./helpers/worktrees-only.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CLI = join(ROOT, "packages", "flume-hr", "dist", "index.js");
@@ -246,6 +247,21 @@ await check("apply restores the exact row; header, comments and the colleague ar
   assert.ok(after.includes(`display_name: "Stays — the PM"`));
   assert.deepEqual(f.agents()["stays-pm"], YAML.parse(f.text).agents["stays-pm"]);
   assert.ok(f.archives().some((n) => /\.rehired\.yaml$/u.test(n)), "a rehire receipt sits beside the archive");
+});
+
+await check("a worktrees-only repository: offboard and rehire each land one commit on main, and the shared checkout follows", async () => {
+  const f = fleet();
+  const shared = makeWorktreesOnly(f.repo);
+  assert.equal((await f.json(["offboard", f.id, "--apply"])).status, 0);
+  shared.settled(["README.md"]);
+  const { body, status } = await f.json(["rehire", f.id, "--apply"]);
+  assert.equal(status, 0, JSON.stringify(body, null, 2));
+  const commit = stepOf(body, "commit")[0];
+  assert.equal(commit.action, "done", JSON.stringify(commit));
+  assert.match(commit.detail, /\(commit [0-9a-f]{7}, pushed\)$/u);
+  assert.match(g(f.repo, "show", "--name-status", "--format=%s", "HEAD"), /^chore\(agents\): rehire old-director\n\nA\tagents\/hermes\/launch-director\/SOUL\.md\nA\tagents\/hermes\/launch-director\/role\.yaml\n$/u);
+  assert.ok(existsSync(join(f.roleDir, "runtime", "state.json")), "the ignored runtime is back");
+  shared.settled(["README.md"]);
 });
 
 await check("desk and role dir come back whole: memories, the uncommitted role.yaml, the ignored runtime/", async () => {

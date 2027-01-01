@@ -45,7 +45,7 @@ import { retireEmployee } from "../workforce/lifecycle";
 import { readLifecycleState } from "../workforce/lifecycle-state";
 import { withRegistryLock } from "../workforce/role";
 import { updateRegistryDocumentUnlocked } from "./PreserveRegistryComments";
-import { git, pushRepository } from "./repository";
+import { commitAndPush, git } from "./repository";
 import { retireFromService, type RetireResult } from "./retire";
 
 export type OffboardAction = "done" | "would" | "skipped" | "failed" | "next-action";
@@ -163,6 +163,17 @@ async function schedulesOf(profile: string): Promise<{ runs: ScheduledRun[]; err
 // The role directory: a path-scoped removal commit in its own repository
 // ---------------------------------------------------------------------------------------------
 
+/** Undo a removal whose commit was refused. Left staged, the next run would find nothing tracked and call the directory gone. */
+function putBack(repo: string, rel: string, roleDir: string, archive: string): string {
+  try {
+    const unstaged = git(repo, ["reset", "-q", "HEAD", "--", rel]);
+    if (unstaged.status !== 0) throw new Error(unstaged.stderr.trim());
+    cpSync(archive, roleDir, { recursive: true, preserveTimestamps: true, verbatimSymlinks: true });
+    rmSync(archive, { recursive: true, force: true });
+    return "the directory is back as it was";
+  } catch (error) { return `archived to ${archive}; could not put it back: ${error instanceof Error ? error.message : String(error)}`; }
+}
+
 /**
  * Remove `<repo>/agents/hermes/<role>`: copy the whole directory (tracked, modified, untracked and ignored files alike) to
  * `archive` first, then `git rm -r -f` the tracked part with a path-scoped commit and push, then clear what git does not
@@ -189,13 +200,10 @@ function retireRoleDir(roleDir: string, employeeId: string, reason: string, arch
     if (removed.status !== 0) return { step: "role-dir", action: "failed", detail: `git rm ${rel} in ${repo}: ${removed.stderr.trim()} (archived to ${archive})` };
     // Path-scoped: other agents' staged work in this repository is never swept into the commit.
     const message = `chore(agents): offboard ${employeeId}\n\n${reason}. Removed by flume offboard so no scaffold refresh provisions the role again; the directory is archived at ${archive}.`;
-    const committed = git(repo, ["commit", "-q", "-m", message, "--", rel]);
-    if (committed.status !== 0) return { step: "role-dir", action: "failed", detail: `git commit in ${repo}: ${(committed.stderr || committed.stdout).trim()} (archived to ${archive})` };
-    const sha = git(repo, ["rev-parse", "--short", "HEAD"]).stdout.trim();
-    commitNote = `commit ${sha}`;
-    const pushed = pushRepository(repo);
-    commitNote += `, ${pushed.note}`;
-    if (pushed.command) pushStep = { step: "role-dir", action: "next-action", detail: "", command: pushed.command };
+    const commit = commitAndPush(repo, [rel], message);
+    if (!commit.ok) return { step: "role-dir", action: "failed", detail: `git commit in ${repo}: ${commit.note} (${putBack(repo, rel, roleDir, archive)})` };
+    commitNote = commit.note;
+    if (commit.command) pushStep = { step: "role-dir", action: "next-action", detail: "", command: commit.command };
   }
   // What git does not track (ignored runtime/, caches) is in the archive; clear it so the directory is gone.
   try { rmSync(roleDir, { recursive: true, force: true }); } catch (error) {
