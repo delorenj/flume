@@ -39,7 +39,8 @@ function tree(path) {
   return {bytes:readFileSync(path).toString('base64')};
 }
 
-async function fixture(label,skills) {
+async function fixture(label,skills,role='dev') {
+  const who=`demo-${role}`;
   const dir=join(work,label),home=join(dir,'home'),hermes=join(home,'.hermes'),skillex=join(dir,'skillex');
   const repo=join(dir,'demo'),bin=join(dir,'bin'),runtime=join(dir,'runtime-fixture'),roles=join(dir,'declarations');
   const registry=join(hermes,'agents-registry.yaml'),org=join(hermes,'org.yaml'),calls=join(dir,'calls.jsonl'),blocked=join(dir,'blocked.log');
@@ -80,7 +81,7 @@ async function fixture(label,skills) {
   writeFileSync(join(hermes,'.env'),'');writeFileSync(join(hermes,'auth.json'),'{}\n');
   writeFileSync(registry,'# registry top comment\nschema_version: 1\nagents:\n  boss: {role: director, department: engineering} # boss comment\n  unrelated: {role: reporter, department: editorial, notes: preserve} # unrelated comment\n');
   writeFileSync(org,'# org top comment\ncompany: {name: Fixture}\ndepartments:\n  - id: engineering # department comment\n    manager: boss\n    members: [] # members comment\n  - id: editorial\n    members: [unrelated] # editorial comment\n');
-  writeFileSync(join(roles,'roles/dev.md'),'---\n'+YAML.stringify({role:'dev',skills,department:'engineering',reports_to:'boss'})+'---\nFixture role\n');
+  writeFileSync(join(roles,`roles/${role}.md`),'---\n'+YAML.stringify({role,skills,department:'engineering',reports_to:'boss'})+'---\nFixture role\n');
   const log=`import {appendFileSync} from 'node:fs';appendFileSync(${JSON.stringify(calls)},JSON.stringify({command:process.argv[1].split('/').pop(),args:process.argv.slice(2)})+'\\n');\n`;
   const executable=(name,code)=>writeFileSync(join(bin,name),`#!${process.execPath}\n${log}${code}\n`,{mode:0o755});
   // This wrapper forwards every argument to the real installed Copier and preserves its exit status.
@@ -88,10 +89,10 @@ async function fixture(label,skills) {
   executable('skillex',`await import(${JSON.stringify(skillexCli)});`);
   executable('flume',`await import(${JSON.stringify(cli)});`);
   // Only the external Hermes profile-create interface is simulated. No renderer/task/audit is replaced.
-  executable('hermes',`import {mkdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';const a=process.argv.slice(2);if(JSON.stringify(a)!==JSON.stringify(['profile','create','demo-dev','--no-alias','--no-skills']))process.exit(93);const p=join(process.env.HOME,'.hermes/profiles',a[2]);mkdirSync(p,{recursive:true});writeFileSync(join(p,'config.yaml'),'{}\\n');writeFileSync(join(p,'.env'),'');`);
-  executable('op',`if(process.argv[2]!=='read'||process.argv[3]!=='op://DeLoSecrets/yeurk5dpqkaarspvsn3cjtmkki/hermes-demo-dev')process.exit(97);process.stdout.write('fixture-member-value-long-enough-for-readback');`);
+  executable('hermes',`import {mkdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';const a=process.argv.slice(2);if(JSON.stringify(a)!==JSON.stringify(['profile','create','${who}','--no-alias','--no-skills']))process.exit(93);const p=join(process.env.HOME,'.hermes/profiles',a[2]);mkdirSync(p,{recursive:true});writeFileSync(join(p,'config.yaml'),'{}\\n');writeFileSync(join(p,'.env'),'');`);
+  executable('op',`if(process.argv[2]!=='read'||process.argv[3]!=='op://DeLoSecrets/yeurk5dpqkaarspvsn3cjtmkki/hermes-${who}')process.exit(97);process.stdout.write('fixture-member-value-long-enough-for-readback');`);
   const gateway=join(bin,'gateway-tokens.py');
-  writeFileSync(gateway,`#!/usr/bin/python3\nimport os,sys\nassert sys.argv[1:4]==['mint','hermes-demo-dev','--preset']\nassert sys.argv[4:8]==['owner-no-anthropic','--group','aai-personal','--days']\nif os.environ.get('FIXTURE_MINT_FAIL') == '1': sys.exit(1)\nprint('hermes-demo-dev: existing token; op://DeLoSecrets/yeurk5dpqkaarspvsn3cjtmkki/hermes-demo-dev')\n`);
+  writeFileSync(gateway,`#!/usr/bin/python3\nimport os,sys\nassert sys.argv[1:4]==['mint','hermes-${who}','--preset']\nassert sys.argv[4:8]==['owner-no-anthropic','--group','aai-personal','--days']\nif os.environ.get('FIXTURE_MINT_FAIL') == '1': sys.exit(1)\nprint('hermes-${who}: existing token; op://DeLoSecrets/yeurk5dpqkaarspvsn3cjtmkki/hermes-${who}')\n`);
   symlinkSync(python,join(bin,'python3'));
   for(const name of ['curl','wget','systemctl','gh','pj','mise','bloodbank','nats','ssh']) {
     executable(name,`import {appendFileSync} from 'node:fs';appendFileSync(${JSON.stringify(blocked)},${JSON.stringify(name)}+'\\n');process.exit(97);`);
@@ -112,12 +113,12 @@ async function fixture(label,skills) {
   assert.equal(init.status,0,init.stderr);
   const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:repo,env,encoding:'utf8',timeout:120000,maxBuffer:8*1024*1024});
   const show=()=>{
-    const result=spawnSync(process.execPath,[skillexCli,'profile','show','demo-dev','--hermes-root',hermes,'--registry-root',skillex,'--json'],{env,encoding:'utf8',timeout:30000});
+    const result=spawnSync(process.execPath,[skillexCli,'profile','show',who,'--hermes-root',hermes,'--registry-root',skillex,'--json'],{env,encoding:'utf8',timeout:30000});
     assert.equal(result.status,0,`${result.stdout}\n${result.stderr}`);
     return JSON.parse(result.stdout).data;
   };
   const records=()=>existsSync(calls)?readFileSync(calls,'utf8').trim().split('\n').map(s=>JSON.parse(s)):[];
-  const desk=join(hermes,'profiles/demo-dev'),roleDir=join(repo,'agents/hermes/dev');
+  const desk=join(hermes,'profiles',who),roleDir=join(repo,'agents/hermes',role);
   return {dir,home,hermes,skillex,repo,registry,org,config,env,desk,roleDir,run,show,records,blocked};
 }
 const hire=f=>f.run('hire','dev','--yes','--skip-telegram','--skip-plane','--local');
@@ -350,6 +351,83 @@ try {
     pass(`${label}: built hire preflight refuses before any provisioning or operator data change`);
   }
 
+  // PJAN-60: any title, headless and local, with nothing but --yes --local asked for.
+  {
+    const f=await fixture('local-director',{set:'dev-set'},'director');
+    Object.assign(f.env,{PLANE_API_KEY:'fixture-plane-key',PLANE_33GOD_API_KEY:'fixture-plane-key',TELEGRAM_BOT_TOKEN:'fixture-telegram-token'});
+    const result=f.run('hire','director','--yes','--local');succeeded(result);
+    assert.equal(existsSync(f.blocked),false,'no Telegram, board, repository, Bloodbank or systemd tool was even probed');
+    assert.doesNotMatch(result.stdout+result.stderr,/fixture-(plane-key|telegram-token|member-value)/);
+    assert.match(result.stdout,/Telegram wire-up skipped/);
+    const role=YAML.parse(readFileSync(join(f.roleDir,'role.yaml'),'utf8')),project=JSON.parse(readFileSync(join(f.repo,'.project.json'),'utf8'));
+    assert.deepEqual([role.agent_id,role.role,role.profile_name??role.profile],['demo-director','director','demo-director']);
+    assert.equal(role.deployment.local_only,true);assert.equal(role.deployment.systemd,'deferred');
+    assert.deepEqual(Object.keys(project.agents),['demo-director']);
+    assert.equal(project.agents['demo-director'].role,'director');assert.equal(project.agents['demo-director'].role_dir,'agents/hermes/director');
+    const row=YAML.parse(readFileSync(f.registry,'utf8')).agents['demo-director'];
+    assert.equal(row.role,'director');assert.equal(row.profile_name,'demo-director');assert.equal(row.reports_to,'boss');
+    assert.match(readFileSync(join(f.roleDir,'SOUL.md'),'utf8'),/demo-director/);
+    assert.deepEqual(names(join(f.repo,'agents/hermes')),['director'],'no PM is rendered beside it');
+    pass('hire director --yes --local: one identity in role, project, registry and desk; no external tool probed');
+  }
+
+  // PJAN-60: a hire that fails part-way puts back what it wrote, and the same command then works.
+  const shared=f=>({
+    registry:YAML.parse(readFileSync(f.registry,'utf8')),org:YAML.parse(readFileSync(f.org,'utf8')),
+    base:readFileSync(join(f.hermes,'config.yaml'),'utf8'),profiles:existsSync(join(f.hermes,'profiles'))?names(join(f.hermes,'profiles')):[],
+    receipts:receipts(f),
+  });
+  const receipts=f=>{const s=join(f.home,'.local/state/skillex/profiles');return existsSync(s)?readdirSync(s,{recursive:true}).filter(n=>String(n).endsWith('.json')).sort():[];};
+  // The real tools run; one of them is told to fail once its real work is on disk.
+  const sabotage=(f,name,when)=>{
+    const path=join(f.dir,'bin',name),real=readFileSync(path,'utf8'),moved=join(f.dir,'bin',`${name}-real.mjs`);
+    writeFileSync(moved,real.replace(/^#!.*\n/,'').replace("process.argv[1].split('/').pop()",JSON.stringify(name)));
+    writeFileSync(path,`#!${process.execPath}\nimport {writeFileSync} from 'node:fs';import {spawnSync} from 'node:child_process';const a=process.argv.slice(2);const r=spawnSync(process.execPath,[${JSON.stringify(moved)},...a],{stdio:'inherit',env:process.env});if(${when}){console.error('injected failure');process.exit(9);}process.exit(r.status??1);\n`,{mode:0o755});
+    return ()=>{writeFileSync(path,real,{mode:0o755});};
+  };
+  for(const [label,inject,reached,written] of [
+    ['copier-task',f=>{const at=join(f.repo,'.agents/skills.json'),text=readFileSync(at,'utf8');rmSync(at);return ()=>writeFileSync(at,text);},
+      /project selection is missing/,/Hire undone/],
+    // Copier and all its tasks finished: profile, runtime and registry row are written.
+    ['after-registry',f=>sabotage(f,'copier','true'),/copier exited with status 9/,/registry row demo-dev; .*desk /],
+    // The very last step: Copier succeeded, then the declaration stops resolving before it is projected.
+    ['projection',f=>{
+      const at=join(f.dir,'declarations/roles/dev.md'),text=readFileSync(at,'utf8');
+      const undo=sabotage(f,'copier',`(writeFileSync(${JSON.stringify(at)},${JSON.stringify(text.replace('dev-set','gone-set'))}),false)`);
+      return ()=>{writeFileSync(at,text);undo();};
+    },/Role declaration: .*gone-set/,/registry row demo-dev; .*\.project\.json agent demo-dev; desk /],
+  ]) {
+    const f=await fixture(`rollback-${label}`,{set:'dev-set'});
+    // Someone else's work in the same places: another employee on record, notes beside the target, a placeholder in it, a dirty file.
+    mkdirSync(f.roleDir,{recursive:true});writeFileSync(join(f.roleDir,'.gitkeep'),'');writeFileSync(join(f.repo,'agents/hermes/README.md'),'operator notes\n');
+    writeFileSync(join(f.repo,'notes.txt'),'uncommitted operator work\n');
+    const project=JSON.parse(readFileSync(join(f.repo,'.project.json'),'utf8'));
+    writeFileSync(join(f.repo,'.project.json'),JSON.stringify({...project,agents:{'demo-reporter':{role:'reporter',role_dir:'agents/hermes/reporter'}}}));
+    const repair=inject(f),before={repo:tree(f.repo),shared:shared(f)};
+    const failed=hire(f);
+    assert.notEqual(failed.status,0);assert.match(failed.stdout+failed.stderr,reached);
+    assert.match(failed.stdout+failed.stderr,/Hire undone: .*role directory agents\/hermes\/dev/);
+    assert.match(failed.stdout+failed.stderr,/run the same command again/);
+    assert.doesNotMatch(failed.stdout+failed.stderr,/Not undone|Member gateway credential|Hermes lifecycle audit passed/);
+    assert.match(failed.stdout+failed.stderr,written,'the failure came after these were on disk');
+    assert.deepEqual(tree(f.repo),before.repo,'the repository is byte for byte what it was');
+    assert.deepEqual(shared(f),before.shared,'no row, membership, desk or receipt is left; everyone else is untouched');
+    for(const comment of ['registry top comment','boss comment','unrelated comment']) assert.ok(readFileSync(f.registry,'utf8').includes(`# ${comment}`));
+    for(const comment of ['org top comment','department comment','members comment','editorial comment']) assert.ok(readFileSync(f.org,'utf8').includes(`# ${comment}`));
+    repair();
+    // The bystander has no desk of its own here, which the final audit would rightly refuse.
+    writeFileSync(join(f.repo,'.project.json'),JSON.stringify(project));
+    succeeded(hire(f));
+    const registry=YAML.parse(readFileSync(f.registry,'utf8')),org=YAML.parse(readFileSync(f.org,'utf8'));
+    assert.deepEqual(Object.keys(registry.agents).sort(),['boss','demo-dev','unrelated']);
+    assert.deepEqual(org.departments[0].members,['demo-dev']);
+    assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(f.repo,'.project.json'),'utf8')).agents),['demo-dev']);
+    assert.deepEqual(names(join(f.hermes,'profiles')),['demo-dev']);
+    assert.deepEqual(names(join(f.repo,'agents/hermes')),['README.md','dev']);
+    assert.equal(existsSync(f.blocked),false);
+    pass(`${label}: failed hire is undone, bystanders survive, the same command then hires exactly one`);
+  }
+
   const malformed=await fixture('invalid-fleet-env',{set:'dev-set'});
   const fleetEnv=join(malformed.hermes,'fleet.env');writeFileSync(fleetEnv,'HERMES_FLEET_REGISTRY_FILE="/tmp/registry" trailing\n');
   const untouched={home:tree(malformed.home),repo:tree(malformed.repo)};
@@ -360,12 +438,14 @@ try {
 
   const f=await fixture('copier-failure',{set:'dev-set'});
   rmSync(join(f.repo,'.agents/skills.json'));
+  const cleanRepo=tree(f.repo);
   const failed=hire(f);assert.notEqual(failed.status,0);
   assert.match(failed.stdout+failed.stderr,/project selection is missing/);
   assert.match(failed.stdout+failed.stderr,/copier exited with status/);
   assert.doesNotMatch(failed.stdout,/Hermes lifecycle audit passed/);
   assert.equal(f.records().filter(r=>r.command==='copier').length,1,'a real failed Copier task is not replaced by a fake exit');
   assert.equal(existsSync(f.desk),false);assert.equal(existsSync(f.blocked),false);
+  assert.deepEqual(tree(f.repo),cleanRepo,'the half-rendered role is gone');
   pass('real Copier task failure exits nonzero, names the cause and never claims hire completion');
   assert.equal(git(template,['status','--porcelain']),'','the vendored template is untouched');
   const soulPath=join(advisoryFixture.roleDir,'SOUL.md');
@@ -380,7 +460,8 @@ try {
   const failedHire=hire(recovery);
   assert.notEqual(failedHire.status,0);
   assert.match(failedHire.stdout+failedHire.stderr,/gateway-mint-or-confirm-failed/);
-  assert.ok(existsSync(recovery.roleDir));
+  assert.ok(existsSync(recovery.roleDir),'a complete desk is kept: this failure is past the transaction');
+  assert.match(failedHire.stdout+failedHire.stderr,/finish with: flume onboard dev --target-repo demo --skip-telegram --local/);
   const failedOnboard=recover(recovery);
   assert.notEqual(failedOnboard.status,0,'onboard cannot declare success while the gateway still refuses');
   assert.match(failedOnboard.stdout+failedOnboard.stderr,/gateway-mint-or-confirm-failed/);

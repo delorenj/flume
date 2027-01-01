@@ -33,6 +33,9 @@ with complexity, and it is the pillar every name in this repo is held to.
 
 ```
 flume hire <title>            # bring on a new employee for this repo (title defaults to pm)
+                              #   a new hire that fails puts back what it wrote (role dir, .project.json agent, registry row, org membership, desk), so run the same command again.
+                              #   kept on purpose: a board already created, host template config, and a complete desk whose gateway key failed (finish that with `flume onboard <title>`)
+flume hire director --yes --local   # headless: no Telegram, board, Bloodbank or systemd call
 flume onboard [title]         # re-run the onboarding checklist; convergent, no --force
 flume offboard <employee> [--reason ".."] [--keep-role-dir] [--restart] [--apply]   # the whole exit, one command: out of service, identity retired (all adapters), its candybars archived, desk unserved live + archived to profiles-retired/, role dir removed from its repo (path-scoped commit, pushed), row archived to agents-retired/ and removed from the registry. Gone from roster, status line and Telegram; reports what only a person can do (@BotFather /deletebot). Preview unless --apply
 flume rehire <employee> [--reason ".."] [--archive <path>] [--no-serve] [--apply]   # undo `flume offboard` from its archives: exact row back (comment-preserving), desk from profiles-retired/, role dir restored + path-scoped commit pushed, its candybars unarchived, an identity THIS offboard retired un-retired (tombstone moved to a recorded history, never deleted; status active last), member key re-minted, profile served via the control socket. Lists what is not reversible (Access token, Telegram bot). Preview unless --apply

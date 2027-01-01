@@ -17,6 +17,7 @@ import type { LifecycleContext, RecipeInitResult, RecipeMetadata, RecipePhaseOut
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { provisionMemberCredential } from "./MemberGatewayCredential";
+import { HireTransaction } from "./HireTransaction";
 import YAML from "yaml";
 import { changedTreePaths, snapshotTree } from "../utils/tree-diff";
 import { preflightRenderedHermes } from "../kernel/preflight";
@@ -91,6 +92,9 @@ async function summaryResult(ctx: LifecycleContext): Promise<RecipeInitResult> {
  *   6. WireTelegram          — BotFather token capture (skippable)
  *   7. WireEmail             — defense-in-depth unsupported-option guard
  *
+ * Steps 3 to 8 are one transaction (HireTransaction): a new hire that fails or is
+ * cancelled there puts back what it wrote, so the same command can be run again.
+ *
  * PrintHermesSummary is deliberately not an ingredient. It runs only after
  * the final postcondition audit, so presentation can never outrun reality.
  *
@@ -161,9 +165,19 @@ export class HireRecipe extends Recipe {
       WireEmail,
       ProjectRoleDeclaration,
     ] as const;
+    let transaction: HireTransaction | undefined;
     for (const [ingredientIndex, CommandClass] of ingredients.entries()) {
       if (typeof CommandClass !== "function") {
         throw new TypeError(`Hermes ingredient ${ingredientIndex} is not constructable`);
+      }
+      // Everything before this step is effect-free; everything from here to the role projection is undone on failure.
+      if (CommandClass === EnsureTemplateConfig) {
+        try { transaction = HireTransaction.begin(hireCtx); } catch (error) {
+          const message = `Registry preflight: ${(error as Error).message}`;
+          phases.push({ id: "hire.transaction", status: "failed", changedFiles: [], message });
+          errors.push(message);
+          break;
+        }
       }
       const before = ctx.dryRun ? undefined : snapshotTree(ctx.targetDir);
       const result = await new CommandClass(ctx).invoke();
@@ -230,6 +244,18 @@ export class HireRecipe extends Recipe {
       }
     }
 
+    if (errors.length && transaction) {
+      const { undone, left } = await transaction.rollback();
+      const message = [
+        undone.length ? `Hire undone: ${undone.join("; ")}.` : "Hire failed before it wrote anything.",
+        left.length ? `Not undone: ${left.join("; ")}.` : "Fix the cause and run the same command again.",
+      ].join(" ");
+      phases.push({ id: "hire.rollback", status: left.length ? "failed" : "unchanged", changedFiles: [], message });
+      errors.push(message);
+      // The files the failed steps reported are gone again.
+      changedFiles.splice(0, changedFiles.length, ...changedFiles.filter((path) => existsSync(path)));
+    }
+
     // Onboard converges a partially provisioned employee as well as role
     // projection. The helper refuses conflicting references before minting.
     if (errors.length === 0 && !ctx.dryRun) {
@@ -243,6 +269,8 @@ export class HireRecipe extends Recipe {
         const message = (error as Error).message;
         phases.push({ id: "hermes.member-gateway-credential", status: "failed", changedFiles: [], message });
         errors.push(message);
+        // The desk is complete and on record: this is finished, not undone and not hired again.
+        if (!onboardingExisting) errors.push(`The desk is kept. Once the gateway answers, finish with: flume onboard ${hireCtx.role} --target-repo ${hireCtx.targetRepo}${hireCtx.skipTelegram ? " --skip-telegram" : ""}${hireCtx.local ? " --local" : ""}`);
       }
     }
 
