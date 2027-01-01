@@ -2178,6 +2178,24 @@ interface SingletonPlan {
 }
 
 
+/** What Hermes allows one startup file when no limit is set and it does not know the model's window (every subagent). */
+const HERMES_STARTUP_FILE_FLOOR = 20_000;
+
+function startupFileLimit(cfg: any): number {
+  const value = cfg?.context_file_max_chars;
+  return typeof value === "number" && value > 0 ? Math.trunc(value) : HERMES_STARTUP_FILE_FLOOR;
+}
+
+/** The instructions this repository's agents start with: each desk's SOUL and the repo's own file, which its subagents read too. */
+function startupFiles(ctx: Context): Array<{ path: string; chars: number }> {
+  const profiles = rolesInService(ctx).map((role) => join(fleetHome(ctx), "profiles", role.profileName, "SOUL.md"));
+  const project = ["AGENTS.md", "CLAUDE.md"].map((name) => join(ctx.repoRoot, name)).find((path) => existsSync(path));
+  return [...new Set([...profiles, ...(project ? [project] : [])])].flatMap((path) => {
+    // Hermes counts characters, not UTF-16 units.
+    try { return [{ path, chars: [...readFileSync(path, "utf8").trim()].length }]; } catch { return []; }
+  });
+}
+
 function fleetHome(ctx: Context): string {
   return process.env.HERMES_FLEET_HOME || join(ctx.homeDir, ".hermes");
 }
@@ -3283,12 +3301,24 @@ function listEntryKey(value: unknown): string {
 
 
 /**
+ * The entry without the billing account in its model route: `automaticai/metered/auto/fast` is
+ * `automaticai/auto/fast` paid for by another account. Null when the entry names no such route.
+ */
+function onFleetAccount(value: unknown): unknown {
+  if (!isPlainObject(value) || typeof value.model !== "string") return null;
+  const [gateway, , ...route] = value.model.split("/");
+  return route.length ? { ...value, model: [gateway, ...route].join("/") } : null;
+}
+
+
+/**
  * Every list-valued key where the delta DROPS entries the fleet base provides.
  *
  * YAML deep-merge has no union semantics for arrays: a delta list replaces the
  * base list wholesale. Keys are compared by path, and only where BOTH sides are
  * arrays -- a delta that introduces a key the base never had takes nothing away
- * and is not an override.
+ * and is not an override. Neither is a desk billed to its own account that lists
+ * the same model routes under that account (FLUME-38).
  */
 function listOverrides(base: unknown, delta: unknown, path: string[] = []): ListOverride[] {
   const found: ListOverride[] = [];
@@ -3298,7 +3328,7 @@ function listOverrides(base: unknown, delta: unknown, path: string[] = []): List
     const baseValue = (base as Record<string, unknown>)[key];
     const here = [...path, key];
     if (Array.isArray(deltaValue) && Array.isArray(baseValue)) {
-      const kept = new Set(deltaValue.map(listEntryKey));
+      const kept = new Set([...deltaValue, ...deltaValue.map(onFleetAccount).filter((v) => v !== null)].map(listEntryKey));
       const inBase = new Set(baseValue.map(listEntryKey));
       const lost = baseValue.filter((v) => !kept.has(listEntryKey(v)));
       if (lost.length) {
@@ -4387,6 +4417,16 @@ return [
         const passthrough: unknown = cfg?.terminal?.env_passthrough;
         if (!Array.isArray(passthrough) || !passthrough.includes("PLANE_API_KEY")) {
           details.push(`terminal.env_passthrough lacks PLANE_API_KEY — every employee's terminal drops its own Plane key and px posts as the operator. Add it to ${base}, re-render, then hermes-gateway-restart once`);
+        }
+
+        // Startup instructions (FLUME-36). Hermes keeps the head and tail of a startup file over its
+        // limit and drops the middle, with one log line. With no explicit limit a subagent always gets
+        // the 20,000-character floor, whatever its model, so it works without part of the repo's rules.
+        const limit = startupFileLimit(cfg);
+        for (const { path, chars } of startupFiles(ctx)) {
+          if (chars + 64 > limit) {
+            details.push(`${path} is ${chars} characters and can lose its middle: the limit is ${limit}${limit === HERMES_STARTUP_FILE_FLOOR && !cfg?.context_file_max_chars ? " (Hermes's floor; context_file_max_chars is unset)" : ""}. Raise context_file_max_chars in ${base} and re-render, or shorten the file`);
+          }
         }
 
         // Named profiles load their real skills/ overlay. Skill reachability

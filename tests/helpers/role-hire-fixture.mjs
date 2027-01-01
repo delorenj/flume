@@ -69,6 +69,8 @@ export async function fixture(label,skills,role='dev') {
     skills:{external_dirs:[join(home,'.agents/skills')]},platform_toolsets:{bloodbank:['delegation','terminal','file','skills','web']},
     // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
     terminal:{env_passthrough:['PLANE_API_KEY']},
+    // A role's SOUL can be longer than Hermes's 20,000-character floor (FLUME-36).
+    context_file_max_chars:100000,
     // The rest of the hermes.fleet-config invariants (tests/helpers/fleet-base-config.mjs); this fixture exercises none of them.
     tts:{provider:'vox',vox:{voice:'carlin'}},wake_word:{enabled:false,start_new_session:false},agent:{disabled_toolsets:[]},
     vault:{onepassword:{enabled:false},bitwarden:{enabled:false}},

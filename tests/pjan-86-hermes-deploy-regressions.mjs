@@ -982,6 +982,8 @@ exit 1
       timeouts: { tools: { concurrent_batch: 1800, sequential_call: 1800 } },
       // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
       terminal: { env_passthrough: ["PLANE_API_KEY"] },
+      // A role's SOUL can be longer than Hermes's 20,000-character floor (FLUME-36; hermes.fleet-config rule).
+      context_file_max_chars: 100000,
       wake_word: { enabled: true, start_new_session: false },
       // The fleet keeps both password-manager integrations off; the fleet-config rule reads these two keys.
       vault: { onepassword: { enabled: false }, bitwarden: { enabled: false } },

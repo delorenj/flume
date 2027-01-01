@@ -34,6 +34,8 @@ import YAML from "yaml";
  *     inference path calls a provider directly;
  *   - terminal.env_passthrough must name PLANE_API_KEY, or every employee's
  *     px posts with the operator's key;
+ *   - context_file_max_chars must fit the longest startup file, or Hermes drops
+ *     the middle of a desk's SOUL or the repo's AGENTS.md;
  *   - an enabled wake word must not start a new session
  *     (`hermes.wake-word-session`), or a wake silently resets the model.
  */
@@ -77,6 +79,8 @@ export function fleetBaseConfig(homeDir) {
     agent: { disabled_toolsets: [] },
     // Each employee's own Plane key reaches its terminal (FLUME-93).
     terminal: { env_passthrough: ["PLANE_API_KEY"] },
+    // Room for a whole SOUL.md and AGENTS.md (FLUME-36).
+    context_file_max_chars: 100000,
     skills: { external_dirs: [join(homeDir, ".agents", "skills")] },
     platform_toolsets: {
       bloodbank: ["delegation", "skills", "todo", "session_search", "terminal", "file", "web"],

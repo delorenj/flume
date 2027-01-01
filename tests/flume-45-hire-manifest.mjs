@@ -49,6 +49,8 @@ async function fixture(label,shape,extra={}) {
     vault:{onepassword:{enabled:false},bitwarden:{enabled:false}},
     // Each employee's own Plane key must reach its terminal (FLUME-93; hermes.fleet-config rule).
     terminal:{env_passthrough:['PLANE_API_KEY']},
+    // A PM's SOUL is longer than Hermes's 20,000-character floor (FLUME-36; hermes.fleet-config rule).
+    context_file_max_chars:100000,
     timeouts:{tools:{concurrent_batch:1800,sequential_call:1800}},
     secrets:{onepassword:{enabled:true,env:{AUTOMATICAI_GATEWAY_KEY:'op://fixture/gateway/credential'}}},
   }));

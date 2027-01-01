@@ -19,7 +19,7 @@
 // These assert the audit REPORTS those states — a rule that only ever passes
 // is indistinguishable from a rule that does nothing.
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -669,6 +669,24 @@ const withoutKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter((
   assert.match(f.text, /terminal\.env_passthrough lacks PLANE_API_KEY/, "a base that scrubs the employee's Plane key must be reported");
 }
 
+// 20c. Hermes cuts the middle out of a startup file over its limit, and a subagent's limit is the
+//      20,000-character floor unless the base sets one (FLUME-36).
+{
+  const long = join(repo, "AGENTS.md");
+  const before = existsSync(long) ? readFileSync(long, "utf8") : null;
+  try {
+    writeFileSync(long, `# Rules\n${"x".repeat(25_000)}\n`);
+    const unset = auditRule(repo, makeFleet({}), "hermes.fleet-config");
+    assert.equal(unset.status, "fail");
+    assert.match(unset.text, /AGENTS\.md is 25008 characters and can lose its middle: the limit is 20000 \(Hermes's floor; context_file_max_chars is unset\)/);
+    const low = auditRule(repo, makeFleet({ overrides: { context_file_max_chars: 24_000 } }), "hermes.fleet-config");
+    assert.match(low.text, /the limit is 24000\. Raise context_file_max_chars/);
+    assert.equal(auditRule(repo, makeFleet({ overrides: { context_file_max_chars: 100_000 } }), "hermes.fleet-config").status, "pass");
+  } finally {
+    if (before === null) rmSync(long); else writeFileSync(long, before);
+  }
+}
+
 // Browser vaults must be usable without an interactive unlock prompt.
 {
   const missing = auditRule(repo, makeFleet({ overrides: { vault: undefined } }), "hermes.fleet-config");
@@ -1077,6 +1095,18 @@ const OP_SECRETS = (enabled = true) => ({
   writeFileSync(join(otherList, "profiles", "demo-pm", ".skillex-only"), "x\n");
   assert.match(auditRule(repo, otherList, "hermes.delta-list-override").text, /plugins\.enabled drops 2 fleet entries/,
     "the marker exempts only the skills pin, never another list");
+
+  // A desk billed to its own account lists the fleet's routes under that account (FLUME-38).
+  const route = (model) => ({ provider: "automaticai", model });
+  const billed = (models) => auditRule(repo, makeFleet({
+    overrides: { fallback_providers: [route("automaticai/auto/subagent"), route("automaticai/auto/fast")] },
+    delta: { fallback_providers: models.map(route) },
+  }), "hermes.delta-list-override");
+  const metered = billed(["automaticai/metered/auto/subagent", "automaticai/metered/auto/fast"]);
+  assert.equal(metered.status, "pass", `the same routes on the desk's own account drop nothing: ${metered.text}`);
+  const short = billed(["automaticai/metered/auto/subagent"]);
+  assert.equal(short.status, "fail");
+  assert.match(short.text, /fallback_providers drops 1 fleet entry \(\{"provider":"automaticai","model":"automaticai\/auto\/fast"\}\)/);
 
   const singleton = auditRule(repo, makeFleet({}), "hermes.runtime-singleton");
   assert.match(singleton.text, /PM desk demo-pm is not Skillex-only \(no regular \.skillex-only marker\)/);
