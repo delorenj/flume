@@ -103,6 +103,8 @@ Template-governor command contract:
   diff is what you meant. Never hand-edit a deployed `SOUL.md`: the next
   compose overwrites it and the audit will have called it drift in the meantime.
 
+{{ domain_specialists }}
+
 ## Owning-PM observation and continuous replenishment
 
 `flume reconcile status|authority|route|observe` is the supported read-only

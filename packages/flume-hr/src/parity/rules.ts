@@ -18,6 +18,7 @@ import { gatewayPolicyOf, loadHostOverlay, type GatewayPolicy } from "../kernel/
 import { hostPlatform, isLaunchdHost, launchdGatewayTarget, launchdNotObservable, LAUNCHD_GATEWAY_INSTALL, LAUNCHD_GATEWAY_LABEL, observeLaunchdGateway, type LaunchdGatewayObservation } from "../kernel/host-platform";
 import { retiredRoutingCheck, roleDeclarationCheck } from "../workforce/audit";
 import { launchModeCheck } from "../workforce/launch";
+import { domainsServing, type ProjectDomain } from "../workforce/domains";
 import { skillDiagnostics, skillCoreOptions } from "./skills";
 import { OWNED_PROFILE_ENTRIES, OWNED_PROFILE_FILES, PROFILE_HOMED_FILES, SQLITE_SIDECARS, homedStoreLink, isDanglingLink, lacksRequiredTarget, linkState, ownedDirMode, targetMustExist } from "./singleton-links";
 import { showProfile, syncProfile } from "@delorenj/skillex";
@@ -764,6 +765,12 @@ export interface SoulIdentity {
    * existed.
    */
   named?: { name: string; writeBank: string; recallBanks: string[] };
+  /**
+   * The domains serving this PM's project, from the project registry. Absent
+   * when that is not known (registry unreadable, checkout not registered): the
+   * block already deployed is then carried forward instead of being dropped.
+   */
+  domains?: ProjectDomain[];
 }
 
 export interface SoulComposition {
@@ -952,6 +959,35 @@ function namedAgentSoulInputs(identity: SoulIdentity): Record<string, string> {
 }
 
 
+const DOMAIN_BLOCK_START = "<!-- flume:domain-specialists:start -->";
+const DOMAIN_BLOCK_END = "<!-- flume:domain-specialists:end -->";
+
+/** The generated "who serves this project" section of a PM's soul; empty for a project no domain serves. */
+function domainSpecialistsBlock(domains: ProjectDomain[] | undefined, deployed: string | null): string {
+  if (!domains) {
+    const start = deployed?.indexOf(DOMAIN_BLOCK_START) ?? -1;
+    const end = deployed?.indexOf(DOMAIN_BLOCK_END, start) ?? -1;
+    return start < 0 || end < 0 ? "" : deployed!.slice(start, end + DOMAIN_BLOCK_END.length);
+  }
+  if (!domains.length) return "";
+  return [
+    DOMAIN_BLOCK_START,
+    "## Domain specialists for this project",
+    "",
+    "These specialists serve this project in their own field. When a ticket needs one, ask that specialist before you",
+    "hand the work to a general worker. The ticket, its review and the board stay yours.",
+    "",
+    ...domains.map((domain) => `- **${domain.name}**: \`${domain.specialist}\`${domain.about ? `. ${domain.about}.` : ""}`),
+    "",
+    "Reach one with a Bloodbank command, `bloodbank.agent.invocation.start`: `target_agent_id` is the name in",
+    "backticks, and the prompt names the ticket and what you need back.",
+    "",
+    "Generated from the project registry. To change it, link or unlink the domain there (`pj domain link`).",
+    DOMAIN_BLOCK_END,
+  ].join("\n");
+}
+
+
 /** composeSoul refused because the role file is retired (see `retired:` in roles/<role>.md). */
 export class RetiredRoleError extends Error {
   constructor(readonly role: string, message: string) { super(message); this.name = "RetiredRoleError"; }
@@ -961,9 +997,10 @@ export class RetiredRoleError extends Error {
 /**
  * Compose one agent's SOUL from `<flumeRoot>/roles/`.
  *
- * `deployed` is the soul currently on disk, when there is one. It is read for
- * exactly one purpose -- recovering an unpersisted tone -- and never copied
- * forward: everything else in the output comes from `roles/` and `role.yaml`.
+ * `deployed` is the soul currently on disk, when there is one. It is read to
+ * recover an unpersisted tone, and to keep the generated domain section when the
+ * project registry cannot be read. Everything else in the output comes from
+ * `roles/`, `role.yaml` and the project registry.
  *
  * Throws when `roles/` is malformed. Callers check `existsSync(soulRolesDir())`
  * first: a packaged install without the directory composes nothing rather than
@@ -1001,6 +1038,7 @@ export function composeSoul(flumeRoot: string, identity: SoulIdentity, deployed:
     prime_directives: soulBullets(definition.front.prime_directives, false),
     bloodbank_events: soulBullets(definition.front.bloodbank_events, true),
     default_execution: soulScalar(definition.front.default_execution),
+    domain_specialists: identity.role === "pm" ? domainSpecialistsBlock(identity.domains, deployed) : "",
   });
 
   const composed = renderSoulPart("_base.md", readText(base), {
@@ -1129,6 +1167,13 @@ export function soulIsReplaceable(deployed: string | null): boolean {
 }
 
 
+/** A PM's `domains` input, or nothing when the role has no use for it or the answer is not known. */
+export function projectDomainsOf(role: string, roleDir: string): Pick<SoulIdentity, "domains"> {
+  const domains = role === "pm" ? domainsServing(resolve(roleDir, "..", "..", "..")) : undefined;
+  return domains ? { domains } : {};
+}
+
+
 /** A discovered role's identity, as the composer wants it. */
 function soulIdentityOf(role: RoleMeta): SoulIdentity {
   return {
@@ -1141,6 +1186,7 @@ function soulIdentityOf(role: RoleMeta): SoulIdentity {
     botHandle: role.botHandle,
     soulTone: yamlGet(safeReadText(role.roleYamlPath) ?? "", "soul_tone"),
     projectBank: projectBankFor(role.roleDir, role.repo),
+    ...projectDomainsOf(role.role, role.roleDir),
     ...(role.identity.state === "named"
       ? { named: { name: role.identity.name, writeBank: role.identity.writeBank, recallBanks: role.identity.recallBanks } }
       : {}),

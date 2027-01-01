@@ -339,6 +339,27 @@ await check("flume org and flume roster mark the parked channel, and it is not a
   assert.equal(rosterJson.data.findings.some((f) => /offline/u.test(JSON.stringify(f))), false, "parked is never a finding");
 });
 
+await check("flume roster shows the domains a specialist runs and the ones serving a PM's project", async () => {
+  const agents = join(work, "domain-agents.yaml"), projects = join(work, "domain-projects.yaml");
+  writeFileSync(agents, YAML.stringify({ agents: {
+    "demo-pm": { repo: "demo", role: "pm", project_path: "/repos/demo", profile_name: "demo-pm" },
+    "demo-dev": { repo: "demo", role: "dev", project_path: "/repos/demo", profile_name: "demo-dev" },
+    "lost-pm": { repo: "lost", role: "pm", project_path: "/repos/lost", profile_name: "lost-pm" },
+    bluey: { role: "3d artist", employment: "portable-specialist", identity: "bluey", profile_name: "bluey" },
+  } }));
+  writeFileSync(projects, YAML.stringify({ schema_version: 1,
+    projects: { demo: { repo_path: "/repos/demo", domains: ["3d-art", "phone"] } },
+    domains: { "3d-art": { domain: { specialist: "bluey" } }, games: { domain: { specialist: "bluey" } }, phone: { domain: { specialist: null } } } }));
+  const args = ["roster", "--agent-registry", agents, "--project-registry", projects];
+  const rows = JSON.parse((await flume([...args, "--json"])).stdout).data.rows;
+  const domains = (id) => { const { value, state } = rows.find((r) => r.agent_id.value === id).domains; return [value, state]; };
+  assert.deepEqual(domains("bluey"), [["3d-art", "games"], "resolved"]);
+  assert.deepEqual(domains("demo-pm"), [["3d-art", "phone"], "resolved"]);
+  assert.deepEqual(domains("demo-dev"), [[], "resolved"], "only the PM answers for its project");
+  assert.deepEqual(domains("lost-pm"), [null, "unresolved"], "a project nobody registered is unknown, not empty");
+  assert.match((await flume(args)).stdout, /agent .*role .*domains .*board/u);
+});
+
 await check("online refuses when Telegram rejects the existing reference, and writes nothing", async () => {
   const before = tell();
   verbs.length = 0;

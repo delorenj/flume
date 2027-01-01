@@ -735,15 +735,15 @@ function boardCell(board: FleetInventoryRow["board"]): string | null {
 const PENDING_CELL = "—";
 
 /** Column ceilings, so one pathological id cannot push the table off the terminal. */
-const ROSTER_WIDTHS = { id: 28, repo: 22, role: 16, board: 12, tickets: 7, state: 13 } as const;
-/** How far the three text columns may be squeezed before the table is allowed to overrun instead. */
-const ROSTER_FLOORS = { role: 6, repo: 8, id: 12 } as const;
+const ROSTER_WIDTHS = { id: 28, repo: 22, role: 16, domains: 24, board: 12, tickets: 7, state: 13 } as const;
+/** How far the text columns may be squeezed before the table is allowed to overrun instead. */
+const ROSTER_FLOORS = { domains: 7, role: 6, repo: 8, id: 12 } as const;
 /** How many issue lines the block nobody's row owns may take, so a footnote can never become the report. */
 const REPORT_MAX_UNATTRIBUTED = 8;
 /** Columns held back for the row's own tally, so a narrow terminal never eats the verdict on the row. */
 const ROSTER_TALLY_RESERVE = 12;
-/** Indent, glyph, and the six two-space gaps between the seven columns. */
-const ROSTER_CHROME = 4 + 1 + 2 + 2 * 5;
+/** Indent, glyph, and the two-space gaps between the columns. */
+const ROSTER_CHROME = 4 + 1 + 2 + 2 * 6;
 
 /** One printable employee row. Cells stay RAW here: the fit below still moves the columns. */
 interface RosterEntry {
@@ -752,6 +752,7 @@ interface RosterEntry {
   repo: string;
   repoPaint: (value: string | number) => string;
   role: string;
+  domains: string;
   purpose: string | null;
   board: string;
   tickets: string;
@@ -872,6 +873,7 @@ export function formatFleetInventoryReport(inventory: FleetInventory): string {
       repo: bounded(row.repo.value ?? row.project_id.value ?? "-"),
       repoPaint: projectState === "resolved" ? plain : stateColor(projectState),
       role: fieldCell(row.role),
+      domains: bounded(row.domains.value?.join(",") || "-"),
       purpose: row.purpose?.value ? bounded(row.purpose.value, 300) : null,
       board: boardCell(row.board) ?? "-",
       tickets: optionalCell(row, "tickets") ?? PENDING_CELL,
@@ -939,13 +941,14 @@ export function formatFleetInventoryReport(inventory: FleetInventory): string {
     id: columnWidth("agent", entries.map((entry) => entry.id), ROSTER_WIDTHS.id),
     repo: columnWidth("repo/project", entries.map((entry) => entry.repo), ROSTER_WIDTHS.repo),
     role: columnWidth("role", entries.map((entry) => entry.role), ROSTER_WIDTHS.role),
+    domains: columnWidth("domains", entries.map((entry) => entry.domains), ROSTER_WIDTHS.domains),
     board: columnWidth("board", entries.map((entry) => entry.board), ROSTER_WIDTHS.board),
     tickets: columnWidth("tickets", entries.map((entry) => entry.tickets), ROSTER_WIDTHS.tickets),
     state: columnWidth("state", entries.map((entry) => entry.state), ROSTER_WIDTHS.state),
   };
   let overflow = ROSTER_CHROME + ROSTER_TALLY_RESERVE
     + Object.values(columns).reduce((sum, value) => sum + value, 0) - width;
-  for (const key of ["role", "repo", "id"] as const) {
+  for (const key of ["domains", "role", "repo", "id"] as const) {
     if (overflow <= 0) break;
     const give = Math.min(overflow, Math.max(0, columns[key] - ROSTER_FLOORS[key]));
     columns[key] -= give;
@@ -955,7 +958,7 @@ export function formatFleetInventoryReport(inventory: FleetInventory): string {
     padVisible(paint(truncateVisible(value, wide)), wide);
 
   lines.push(dim(`       ${cell("agent", plain, columns.id)}  ${cell("repo/project", plain, columns.repo)}  `
-    + `${cell("role", plain, columns.role)}  ${cell("board", plain, columns.board)}  `
+    + `${cell("role", plain, columns.role)}  ${cell("domains", plain, columns.domains)}  ${cell("board", plain, columns.board)}  `
     + `${cell("tickets", plain, columns.tickets)}  ${cell("state", plain, columns.state)}  errors`));
   if (entries.length === 0) lines.push(`    ${dim("no agent rows in this report -- the verdict above says why")}`);
   const printed = [fleetBucket, ...entries].flatMap((bucket) => bucket.issues.slice(0, bucket.shown));
@@ -964,7 +967,7 @@ export function formatFleetInventoryReport(inventory: FleetInventory): string {
     // The tally is over EVERY issue this agent has, not the ones that fit: a
     // row whose detail the cap withheld must still say how bad it is.
     const row = `    ${entry.glyph}  ${cell(entry.id, plain, columns.id)}  ${cell(entry.repo, entry.repoPaint, columns.repo)}  `
-      + `${cell(entry.role, cyan, columns.role)}  ${cell(entry.board, dim, columns.board)}  `
+      + `${cell(entry.role, cyan, columns.role)}  ${cell(entry.domains, dim, columns.domains)}  ${cell(entry.board, dim, columns.board)}  `
       + `${cell(entry.tickets, dim, columns.tickets)}  ${cell(entry.state, dim, columns.state)}  ${issueTally(entry.issues)}`
       + (entry.parked ? `  ${yellow(entry.parked)}` : "");
     lines.push(row.trimEnd());

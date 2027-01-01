@@ -48,6 +48,7 @@ drops in by name:
 | `{{ repo }}` `{{ role }}` `{{ agent_id }}` `{{ display_name }}` `{{ profile }}` `{{ telegram }}` `{{ purpose }}` | the agent's `role.yaml` | verbatim |
 | `{{ project_bank }}` | basename of the role dir's git toplevel (`33GOD`, `bloodbank`); falls back to `repo` | verbatim — the Hindsight project bank, which is case-sensitive |
 | `{{ named_intro }}` `{{ identity_rows }}` `{{ identity_bank }}` `{{ identity_wiring }}` `{{ identity_keyed_to }}` `{{ recall_note }}` | role.yaml `identity:` (named agents) | `_base.md` only. For an unnamed post they reproduce the historical prose exactly (empty inserts, `agent-<agent_id>`, `bank_id_template` wording), so naming one agent drifts no other soul |
+| `{{ domain_specialists }}` | the project registry: the domains linked to the PM's project | `pm.md` only. A generated section naming each domain, its specialist and how to reach them. Empty when no domain serves the project. Change it with `pj domain link`, never in a SOUL. When the registry can't be read, a re-compose keeps the section that is already deployed |
 
 `purpose_template` supplies the agent's one-line purpose when hire was not given
 one; `{repo}` and `{role}` interpolate. `behavior:` is structured data for

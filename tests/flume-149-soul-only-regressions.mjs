@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import YAML from 'yaml';
 import { buildSync } from 'esbuild';
 import { pathToFileURL } from 'node:url';
@@ -33,7 +33,7 @@ function fixture(name, named = false) {
   delete env.FLUME_SCAFFOLD_SOUL_ONLY; delete env.FLUME_SCAFFOLD_SCRIPTS_ONLY;
   const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:repo,env,encoding:'utf8',timeout:30000});
   const command=(...args)=>{const r=run('remediate','hermes.pm-scaffold',repo,'--agent','demo-pm','--soul-only','--json',...args);assert.ok(r.stdout,r.stderr);return {exit:r.status,...JSON.parse(r.stdout)};};
-  return {dir,repo,home,role,profile,run,command};
+  return {dir,repo,home,role,profile,env,run,command};
 }
 try {
   for(const named of [false,true]) {
@@ -106,6 +106,37 @@ try {
   assert.equal(legacyResult.changedFiles.length,2);
   const absent=fixture('absent');fs.unlinkSync(join(absent.role,'runtime/SOUL.md'));
   const missing=absent.command();assert.deepEqual(missing.changedFiles,[join(absent.role,'SOUL.md')]);assert.equal(fs.existsSync(join(absent.role,'runtime/SOUL.md')),false);assert.match(missing.results[0].details.join('\n'),/absent/);
+  // FLUME-147: a PM's SOUL names the domains that serve its project, generated from the project registry.
+  {
+    const d=fixture('domains'),state=join(d.dir,'registry.json'),port=join(d.dir,'registry.port');
+    const publish=(project,domains={})=>fs.writeFileSync(state,JSON.stringify({projects:{demo:project},domains:{
+      music:{name:'Music',domain:{specialist:'skrillex',about:'Home music lab and the tools for it: a private list nobody else needs. More.'}},
+      art:{name:'Art',domain:{specialist:'bluey',about:`Art: ${Array.from({length:30},(_,i)=>`thing ${i}`).join(', ')}. More.`}},
+      phone:{name:'Phone',domain:{specialist:null,about:'Nobody runs this yet.'}},...domains}}));
+    publish({repo_path:d.repo,domains:['music','art','phone','ghost']});
+    // spawnSync blocks this process, so the registry answers from its own.
+    const server=spawn(process.execPath,['-e',`const fs=require("fs");const s=require("http").createServer((q,r)=>{r.setHeader("content-type","application/json");r.end(fs.readFileSync(${JSON.stringify(state)}))});s.listen(0,"127.0.0.1",()=>{fs.writeFileSync(${JSON.stringify(port)}+".tmp",String(s.address().port));fs.renameSync(${JSON.stringify(port)}+".tmp",${JSON.stringify(port)})})`],{stdio:'ignore'});
+    try{
+      for(let i=0;i<200&&!fs.existsSync(port);i++)await new Promise(done=>setTimeout(done,50));
+      const up=`http://127.0.0.1:${fs.readFileSync(port,'utf8')}`,soul=()=>fs.readFileSync(join(d.role,'runtime/SOUL.md'),'utf8');
+      const on=(registry,...args)=>{d.env.PJ_PROJECT_REGISTRY=registry;return d.command(...args).results[0].status;};
+      const marker='<!-- flume:domain-specialists:start -->',section=()=>soul().slice(soul().indexOf(marker),soul().indexOf('<!-- flume:domain-specialists:end -->'));
+      assert.equal(on('http://127.0.0.1:1'),'applied','an unreachable registry never blocks a compose');assert.ok(!soul().includes(marker));
+      assert.equal(on(up),'applied');
+      assert.ok(section().includes('\n- **Music**: `skrillex`. Home music lab and the tools for it.\n- **Art**: `bluey`. Art: thing 0, '),section());
+      assert.ok(section().split('\n').every(line=>line.length<200),'one short line per domain');
+      assert.doesNotMatch(section(),/private list|Phone|ghost/u,'the long description stays in the registry; a domain nobody runs is left out');
+      assert.match(section(),/bloodbank\.agent\.invocation\.start/u);
+      assert.equal(fs.readFileSync(join(d.role,'SOUL.md'),'utf8'),soul());assert.equal(on(up,'--dry-run'),'noop');
+      const settled=soul();
+      assert.equal(on('http://127.0.0.1:1','--dry-run'),'noop','an outage is not drift');
+      publish({repo_path:'/repos/elsewhere',domains:[]});assert.equal(on(up,'--dry-run'),'noop','an unregistered checkout is unknown, not "no domains"');
+      assert.equal(soul(),settled);
+      publish({repo_path:d.repo,domains:['music']});assert.equal(on(up),'applied');assert.ok(!section().includes('bluey'));
+      publish({repo_path:d.repo});assert.equal(on(up),'applied');assert.ok(!soul().includes('domain-specialists'),'a project no domain serves gets no section');
+      assert.doesNotMatch(soul(),/\n{3,}/u);
+    }finally{server.kill();}
+  }
   const f=fixture('flags'), before=snapshot(f.dir);
   for(const args of [ ['remediate','--all','--soul-only','--json'], ['remediate','hermes.runtime-singleton',f.repo,'--soul-only','--json'], ['remediate','hermes.pm-scaffold',f.repo,'--soul-only','--scripts-only','--json'], ['remediate','hermes.pm-scaffold',f.repo,'--agent','nobody','--soul-only','--json'] ]) assert.notEqual(f.run(...args).status,0,JSON.stringify(args));
   assert.deepEqual(snapshot(f.dir),before);

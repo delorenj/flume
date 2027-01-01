@@ -9,7 +9,7 @@ import YAML from "yaml";
 import { Command, type InvokeResult } from "../engine/Command";
 import { HERMES_AGENT_TEMPLATE, deriveAgentId, deriveProfileName, type HermesAgentContext } from "./types";
 import { normalizeAgentRole, resolveContainedPath, resolveFlumeRoot } from "../kernel/paths";
-import { composeSoul, projectBankFor, soulIsReplaceable, soulRolesDir } from "../parity/rules";
+import { composeSoul, projectBankFor, projectDomainsOf, soulIsReplaceable, soulRolesDir } from "../parity/rules";
 import { readRoleDeclaration } from "../workforce/role";
 import { existingRoleRefusal } from "./ValidateHermesOptions";
 import { resolveHireTicketBinding } from "./PromptForAgentConfig";
@@ -346,6 +346,7 @@ export class RunCopierTemplate extends Command {
             botHandle: String(telegram.bot_username ?? ""),
             soulTone: String(manifest.soul_tone ?? soulTone ?? ""),
             projectBank: projectBankFor(dirname(roleManifest), String(manifest.repo ?? targetRepo)),
+            ...projectDomainsOf(safeRole, roleDir),
           });
         } catch (error) {
           return error instanceof Error ? error : new Error(String(error));

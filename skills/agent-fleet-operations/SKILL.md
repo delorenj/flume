@@ -196,6 +196,14 @@ resolved like `~/.claude/hooks/lib/hindsight-bank.sh`: the main checkout's
 `.hindsight/bank` override, then the origin remote's repo name, then the checkout
 basename (33god-pm → `33GOD`, delocontainers-pm → `DeLoContainers`).
 
+A PM's SOUL also carries a generated "Domain specialists for this project"
+section, read from the project registry (`/v1/registry`): the domains that serve
+the project, who runs each and how to reach them. Change it with
+`pj domain link|unlink`, never by hand; when the registry cannot be read, a
+refresh keeps the section the desk already has. `flume roster` shows the same
+links in its `domains` column: the domains a specialist runs, and the ones
+serving a PM's project.
+
 The scaffold reads role.yaml scalars through ONE block-scoped walker,
 `.scripts/lib/role-yaml.py` (used by `_lib.sh yaml_get`, `credential-launch.sh`
 and `heartbeat.sh`); it refuses duplicate keys instead of guessing, so never add

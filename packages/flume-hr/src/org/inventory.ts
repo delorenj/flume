@@ -669,6 +669,8 @@ export function isSafePathSegment(value: unknown): value is string {
 
 interface ProjectIndexEntry {
   slug: string;
+  /** Ids of the registered domains linked to this project. */
+  domains: string[];
   key: string;
   repoPath: string | null;
   identifier: string | null;
@@ -694,6 +696,8 @@ interface InventoryContext {
   activationOwner: string | null;
   projectsByRepoPath: Map<string, ProjectIndexEntry>;
   projectsBySlug: Map<string, ProjectIndexEntry>;
+  /** Domain ids by the specialist the project registry says runs them. */
+  domainsBySpecialist: Map<string, string[]>;
   /** The home this run resolves `~` against, on both sides of correlation. */
   home: string;
   findings: FleetInventoryFinding[];
@@ -1152,6 +1156,9 @@ export function buildInventoryRow(entry: RawEntry, ctx: InventoryContext): Fleet
     repo,
     repo_path: repoPath,
     role,
+    domains: role.value === "pm" && !correlated
+      ? unresolved<string[]>(projectSlugOwner)
+      : field((portable ? ctx.domainsBySpecialist.get(agentId) : role.value === "pm" ? correlated?.domains : undefined) ?? [], projectSlugOwner, "resolved"),
     purpose: scalar("purpose", "agents.{agent_id}.purpose"),
     identity,
     type,
@@ -1530,6 +1537,7 @@ function projectIndex(store: RawStore): ProjectIndexEntry[] {
     entries.push({
       key: entry.key,
       slug: (nonEmptyString(record.project_id) ?? nonEmptyString(record.slug) ?? entry.key).toLowerCase(),
+      domains: Array.isArray(record.domains) ? record.domains.filter((id): id is string => typeof id === "string") : [],
       repoPath: nonEmptyString(record.repo_path),
       identifier: nonEmptyString(provider.identifier),
       boardId: nonEmptyString(provider.board_id),
@@ -1613,6 +1621,11 @@ export function collectFleetInventory(options: FleetInventoryOptions = {}): Flee
     }
     if (!projectsBySlug.has(project.slug)) projectsBySlug.set(project.slug, project);
   }
+  const domainsBySpecialist = new Map<string, string[]>();
+  for (const [id, entry] of Object.entries(isRecord(projectRaw.top.domains) ? projectRaw.top.domains : {})) {
+    const specialist = isRecord(entry) && isRecord(entry.domain) ? nonEmptyString(entry.domain.specialist) : null;
+    if (specialist) domainsBySpecialist.set(specialist, [...(domainsBySpecialist.get(specialist) ?? []), id]);
+  }
 
   const ctx: InventoryContext = {
     contract,
@@ -1626,6 +1639,7 @@ export function collectFleetInventory(options: FleetInventoryOptions = {}): Flee
     activationOwner,
     projectsByRepoPath,
     projectsBySlug,
+    domainsBySpecialist,
     home,
     findings: [],
     droppedFindings: 0,

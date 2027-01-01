@@ -687,6 +687,8 @@ export interface FleetInventoryRow {
   repo: FleetFieldValue<string>;
   repo_path: FleetFieldValue<string>;
   role: FleetFieldValue<string>;
+  /** Registered domain ids: the ones a specialist runs, or the ones that serve a PM's project. Empty for everyone else. */
+  domains: FleetFieldValue<string[]>;
   purpose?: FleetFieldValue<string>;
   /** Stable person/agent identity. Unlike profile_name, this survives a change of post. */
   identity: FleetFieldValue<string>;
