@@ -82,6 +82,7 @@ const SUITES = [
   "tests/role-projection-regressions.mjs",
   "tests/role-selection-regressions.mjs",
   "tests/role-hire-regressions.mjs",
+  "tests/retired-desk-regressions.mjs",
   "tests/flume-45-hire-manifest.mjs",
   "tests/flume-97-registration-regressions.mjs",
   "tests/flume-97-scaffold-regressions.mjs",

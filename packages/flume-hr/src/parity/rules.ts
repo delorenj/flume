@@ -8,6 +8,8 @@ import { bold, dim, green, red, yellow, gray, glyph, statusStyle, joinDot } from
 import { blobId as scaffoldBlobId, compareAssets as compareScaffoldAssets, renderTemplate as renderScaffoldTemplate, type ScaffoldDesiredAsset, type ScaffoldObservedAsset } from "../scaffold/compare";
 import { obsoleteScaffoldScripts, removeObsoleteScaffoldScript, scaffoldScriptsHaveSafeParents } from "../scaffold/obsolete";
 import { readRoleDeclaration, roleDelegatesWorkers, auditRoleSkills, projectRoleDeclaration, retiredRole, withRegistryLock } from "../workforce/role";
+import { roleBloodbankEnabledText } from "../workforce/role-gate";
+import { isRetiredRow } from "../workforce/retired";
 import { applyLifecycle, isHeldDrift, lifecycleDrift, rowLifecycle } from "../workforce/registry-lifecycle";
 import { updateRegistryDocumentUnlocked } from "../hire/PreserveRegistryComments";
 import { resolveFlumeRoot } from "../kernel/paths";
@@ -256,53 +258,6 @@ function yamlGet(text: string, keyPath: string): string {
 
 
 /**
- * A role's `bloodbank.enabled`, read by a YAML parser exactly as the
- * template's 80-registry.sh reads it (StrictRoleLoader), so flume and the
- * registry writer cannot disagree:
- *
- * - absent `bloodbank` block, a null block, or no `enabled` key -> "" (the
- *   no-key-means-enabled default);
- * - the plain YAML booleans `true` / `false` -> themselves;
- * - ANY other present value -> "invalid": a quoted "false", `""`, a bare
- *   `enabled:` (null), `yes`/`True` (YAML 1.1/1.2 coercions the template
- *   refuses), a non-mapping block, a duplicated key, or a role.yaml that is not
- *   valid YAML. Callers treat "invalid" as a malformed gate, which blocks
- *   remediation and routes nothing -- the gateway's fail-closed reading.
- *
- * The line scanner stripped quotes, so `enabled: "false"` quarantined while
- * `enabled: ""` and a bare `enabled:` read as enabled; 80-registry.sh refuses
- * all three.
- */
-function roleBloodbankEnabledText(text: string): string {
-  let doc: ReturnType<typeof YAML.parseDocument>;
-  try {
-    doc = YAML.parseDocument(text, { uniqueKeys: true });
-  } catch {
-    return "invalid";
-  }
-  if (doc.errors.length > 0) return "invalid";
-  const root = doc.contents;
-  if (root === null) return "";
-  if (!YAML.isMap(root)) return "invalid";
-  const block = root.get("bloodbank", true);
-  if (block === undefined || block === null) return "";
-  if (YAML.isScalar(block) && block.value === null) return "";
-  if (!YAML.isMap(block)) return "invalid";
-  if (!block.has("enabled")) return "";
-  const node = block.get("enabled", true);
-  if (
-    YAML.isScalar(node) &&
-    node.type === "PLAIN" &&
-    typeof node.value === "boolean" &&
-    (node.source === "true" || node.source === "false")
-  ) {
-    return node.source;
-  }
-  return "invalid";
-}
-
-
-/**
  * A named agent, as role.yaml declares it.
  *
  * A role directory is a POST: `agent_id`/`profile` (`33god-pm`) route units,
@@ -507,6 +462,107 @@ function registryIdentityDrift(role: RoleMeta, entry: Record<string, unknown>): 
     out.push(`registry names ${role.agentId} "${rowIdentity}" but ${role.role}/role.yaml declares no identity`);
   }
   return out;
+}
+
+
+/** The title a row carries against the one role.yaml declares: what an em desk converted to pm leaves behind until its row is projected. */
+function registryRoleDrift(role: RoleMeta, entry: Record<string, unknown>): string[] {
+  return typeof entry.role === "string" && entry.role !== "" && entry.role !== role.role
+    ? [`registry role for ${role.agentId} is "${entry.role}" (role.yaml declares "${role.role}")`]
+    : [];
+}
+
+
+/**
+ * A retired row whose role.yaml still says the employee is on the bus. Never repaired by switching the row back on:
+ * that is how a remediation un-retired an employee. Which side is right is a person's call, so both ways out are named.
+ */
+function retiredGateDrift(role: RoleMeta, entry: Record<string, unknown>): string[] {
+  return isRetiredRow(entry) && roleBloodbankEnabled(role) === true
+    ? [`${role.agentId} is retired in the registry but its role.yaml still enables bloodbank; run: flume retire ${role.agentId} --apply (or, to bring the employee back, ${join(role.roleDir, ".scripts", "80-registry.sh")})`]
+    : [];
+}
+
+
+/**
+ * Write onto a registry row what its role.yaml declares, in place: title, purpose, role directory, bloodbank gate,
+ * named identity and verified native Plane identity. Returns one line per change; no lines means the row was in step.
+ * The one projection `hermes.registry-parity` and `flume onboard` share, so a converted desk and a remediated one
+ * end up with the same row. It merges: `plane.project_id`, `scope_label` and every key it does not own are kept.
+ */
+function projectRoleRow(role: RoleMeta, entry: Record<string, unknown>, repoRoot: string): string[] {
+  const changes: string[] = [];
+  const retired = isRetiredRow(entry);
+  if (registryRoleDrift(role, entry).length) {
+    changes.push(`project role ${String(entry.role)} -> ${role.role} onto ${role.agentId}`);
+    entry.role = role.role;
+  }
+  if (role.purpose && entry.purpose !== role.purpose) {
+    entry.purpose = role.purpose;
+    changes.push(`project role purpose onto ${role.agentId}`);
+  }
+  const entryRoleDir = String(entry.role_dir ?? "");
+  if (entryRoleDir && realOrSelf(entryRoleDir) !== realOrSelf(role.roleDir)) {
+    changes.push(`repoint ${role.agentId} role_dir -> ${role.roleDir}`);
+    entry.role_dir = role.roleDir;
+    entry.project_path = repoRoot;
+  }
+  // Converge on the fleet-bloodbank standard: advertise fleet routing. A retired row stays off whatever role.yaml says.
+  const bloodbank = (entry.bloodbank ?? {}) as Record<string, unknown>;
+  const enabled = retired ? false : roleBloodbankEnabled(role) ?? false;
+  if (bloodbank.enabled !== enabled || bloodbank.gateway_scope !== "fleet" || bloodbank.target_agent_id !== role.agentId) {
+    changes.push(`normalize fleet bloodbank routing for ${role.agentId} with enabled=${enabled}`);
+    entry.bloodbank = { ...bloodbank, enabled, gateway_scope: "fleet", target_agent_id: role.agentId };
+  }
+  // Named agents: project role.yaml identity exactly as 80-registry.sh does.
+  if (registryIdentityDrift(role, entry).length > 0) {
+    const hindsight = (typeof entry.hindsight === "object" && entry.hindsight !== null && !Array.isArray(entry.hindsight))
+      ? { ...(entry.hindsight as Record<string, unknown>) }
+      : {};
+    if (role.identity.state === "named") {
+      changes.push(`project named identity "${role.identity.name}" (bank ${role.identity.writeBank}) onto ${role.agentId}`);
+      entry.identity = role.identity.name;
+      entry.hindsight = { ...hindsight, write_bank: role.identity.writeBank, recall_banks: [...role.identity.recallBanks] };
+    } else if (role.identity.state === "none" && typeof entry.identity === "string") {
+      const prior = entry.identity;
+      changes.push(`drop stale identity "${prior}" from ${role.agentId} (role.yaml declares none)`);
+      delete entry.identity;
+      if (hindsight.write_bank === `agent-${prior}`) delete entry.hindsight;
+    }
+  }
+  // FLUME-52: project the verified native Plane identity exactly as role.yaml records it. Not onto a retired row: a
+  // `plane` block is the board claim retiring removed.
+  if (!retired && role.planeIdentity && registryPlaneIdentityDrift(role, entry).length > 0) {
+    const plane = (typeof entry.plane === "object" && entry.plane !== null && !Array.isArray(entry.plane))
+      ? { ...(entry.plane as Record<string, unknown>) }
+      : {};
+    changes.push(`project verified native Plane identity ${role.planeIdentity.nativeUserId} (key ${role.planeIdentity.credentialRef}) onto ${role.agentId}`);
+    entry.plane = { ...plane, member_id: role.planeIdentity.nativeUserId, key_ref: role.planeIdentity.credentialRef };
+  }
+  return changes;
+}
+
+
+/**
+ * `flume onboard` on an existing desk: bring its registry row in step with role.yaml, and touch no other row. Written
+ * under the fleet registry lock from the row as it is on disk then, one changed path at a time, so comments, quoting
+ * and another writer's edits survive. `absent` is a desk with no row yet, which only provisioning creates.
+ */
+export async function projectRegistryRow(options: { repoRoot: string; roleDir: string; registryPath: string; dryRun: boolean }): Promise<{ state: "absent" | "unchanged" | "changed"; agentId: string; changes: string[] }> {
+  const role = discoverRoles(options.repoRoot).find((candidate) => resolve(candidate.roleDir) === resolve(options.roleDir));
+  if (!role) throw new Error(`${options.roleDir} has no role.yaml`);
+  if (roleBloodbankEnabled(role) === null) throw new Error(`${role.roleYamlPath}: bloodbank.enabled must be the strict YAML boolean true or false`);
+  if (role.identity.state === "invalid") throw new Error(`${role.roleYamlPath}: ${role.identity.reason}`);
+  const project = (): { state: "absent" | "unchanged" | "changed"; agentId: string; changes: string[] } => {
+    const row = (readRegistry(options.registryPath) ?? {})[role.agentId];
+    if (!row || typeof row !== "object" || Array.isArray(row)) return { state: "absent", agentId: role.agentId, changes: [] };
+    const next = structuredClone(row) as Record<string, unknown>;
+    const changes = projectRoleRow(role, next, options.repoRoot);
+    if (!changes.length) return { state: "unchanged", agentId: role.agentId, changes };
+    if (!options.dryRun) updateRegistryDocumentUnlocked(options.registryPath, (document) => patchYamlNode(document, ["agents", role.agentId], row, next));
+    return { state: "changed", agentId: role.agentId, changes };
+  };
+  return options.dryRun ? project() : withRegistryLock(options.registryPath, async () => project());
 }
 
 
@@ -1315,10 +1371,120 @@ function templateFiles(sourceDir: string, current = sourceDir): string[] {
 }
 
 
-function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers: string[] } {
-  const discovered = discoverRoles(ctx.repoRoot);
-  const declared = readDeclaredAgents(ctx);
-  if (declared.length === 0) {
+/**
+ * Git never shows an owner these: desk files the scaffold writes, which git does not track and an ignore rule hides.
+ * A repository whose root `.gitignore` says `.*` (for editor and cache directories) hides `agents/hermes/<role>/.scripts`
+ * with it, so the scripts a desk runs on exist on one disk and nowhere else. The generated `hermes` launcher is left
+ * out, and so is a desk whose role.yaml is itself ignored: that repository keeps its whole desk out of git on purpose.
+ */
+function hiddenScaffoldFiles(repoRoot: string, role: RoleMeta, managedScripts: readonly string[]): { path: string; rule: string }[] {
+  const base = relative(repoRoot, role.roleDir).split(sep).join("/");
+  const wanted = ["role.yaml", "SOUL.md", ".gitignore", ".runtime-scaffold/README.md", ...managedScripts.map((rel) => `.scripts/${rel}`), ".scripts/sentinel.prompt.md"];
+  const result = spawnSync("git", ["-C", repoRoot, "check-ignore", "-v", "-z", "--stdin"], {
+    input: wanted.map((rel) => `${base}/${rel}`).join("\0"), encoding: "utf8", timeout: 10_000,
+  });
+  // 1 is "nothing is ignored", 128 "not a git repository": neither is a finding.
+  if (result.status !== 0) return [];
+  const fields = result.stdout.split("\0");
+  const hidden: { path: string; rule: string }[] = [];
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    const [source, line, pattern, path] = fields.slice(i, i + 4) as [string, string, string, string];
+    if (pattern.startsWith("!")) continue;
+    hidden.push({ path: path.slice(base.length + 1), rule: `${source}:${line} ${JSON.stringify(pattern)}` });
+  }
+  return hidden.some((file) => file.path === "role.yaml") ? [] : hidden;
+}
+
+/** Of these directories (repo-relative), the ones an ignore rule excludes. Git never looks inside one, whatever a later rule says about its files. */
+function ignoredDirectories(repoRoot: string, directories: string[]): Set<string> {
+  const result = spawnSync("git", ["-C", repoRoot, "check-ignore", "-z", "--stdin"], {
+    input: directories.map((dir) => `${dir}/`).join("\0"), encoding: "utf8", timeout: 10_000,
+  });
+  return new Set(result.status === 0 ? result.stdout.split("\0").filter(Boolean).map((dir) => dir.replace(/\/$/u, "")) : []);
+}
+
+/** The root `.gitignore` lines that bring hidden desk files back: one per directory, anchored to this desk only. */
+function scaffoldIgnoreExceptions(repoRoot: string, role: RoleMeta, hidden: { path: string }[]): string[] {
+  const base = relative(repoRoot, role.roleDir).split(sep).join("/");
+  return [...new Set(hidden.map(({ path }) => (path.includes("/") ? `!/${base}/${path.split("/")[0]}/` : `!/${base}/${path}`)))].sort();
+}
+
+/** Add those exceptions. `manual` names what no line in the root `.gitignore` can reach (an excluded parent directory, a deeper ignore file). */
+function unhideScaffold(repoRoot: string, role: RoleMeta, managedScripts: readonly string[], dryRun: boolean, changedFiles: string[]): { details: string[]; manual: string[] } {
+  const hidden = hiddenScaffoldFiles(repoRoot, role, managedScripts);
+  if (!hidden.length) return { details: [], manual: [] };
+  const prefix = role.agentId || role.role;
+  const path = join(repoRoot, ".gitignore");
+  const stat = lstatIfPresent(path);
+  if (stat && !stat.isFile()) return { details: [], manual: [`${prefix}: git ignores ${hidden.length} desk file(s) (${hidden[0]!.rule}) and ${path} is not a regular file`] };
+  const before = safeReadText(path) ?? "";
+  const exceptions = scaffoldIgnoreExceptions(repoRoot, role, hidden);
+  const withLines = (lines: string[]) => `${before}${before === "" || before.endsWith("\n") ? "" : "\n"}\n# Hermes desk source that a broader rule above hides (added by flume)\n${lines.join("\n")}\n`;
+  if (dryRun) {
+    changedFiles.push(path);
+    return { details: [`${prefix}: would add ${exceptions.join(", ")} to .gitignore`], manual: [] };
+  }
+  writeText(path, withLines(exceptions));
+  let rest = hiddenScaffoldFiles(repoRoot, role, managedScripts);
+  if (rest.length) {
+    // A rule on the files themselves (`*.sh`, `.scripts/**`) outlives an exception for their directory: name each file,
+    // and every directory on the way to it that the same rule excludes.
+    const base = relative(repoRoot, role.roleDir).split(sep).join("/");
+    const parents = [...new Set(rest.flatMap(({ path }) => path.split("/").slice(0, -1).map((_, depth, parts) => `${base}/${parts.slice(0, depth + 1).join("/")}`)))].sort();
+    const closed = ignoredDirectories(repoRoot, parents);
+    const lines = [...parents.filter((dir) => closed.has(dir)).map((dir) => `!/${dir}/`), ...rest.map((file) => `!/${base}/${file.path}`)];
+    exceptions.push(...lines.filter((line) => !exceptions.includes(line)));
+    writeText(path, withLines(exceptions));
+    rest = hiddenScaffoldFiles(repoRoot, role, managedScripts);
+  }
+  const manual = rest.length ? [`${prefix}: git still ignores ${rest.length} desk file(s), e.g. ${rest[0]!.path} (${rest[0]!.rule}); no exception in the root .gitignore reaches them, so change that rule by hand`] : [];
+  if (rest.length === hidden.length) {
+    if (stat) writeText(path, before); else rmSync(path, { force: true });
+    return { details: [], manual };
+  }
+  changedFiles.push(path);
+  return { details: [`${prefix}: added ${exceptions.join(", ")} to .gitignore`], manual };
+}
+
+
+/** This machine's retired employees (`isRetiredRow`). An unreadable registry retires nobody. */
+function retiredAgentIds(ctx: Context): Set<string> {
+  const registry = readRegistry(registryPath(ctx.homeDir)) ?? {};
+  return new Set(Object.entries(registry).filter(([, row]) => isRetiredRow(row)).map(([id]) => id));
+}
+
+/** The repository's desks that still have an employee: a retired desk's runtime and memory belong to nobody. */
+function rolesInService(ctx: Context): RoleMeta[] {
+  const gone = retiredAgentIds(ctx);
+  return discoverRoles(ctx.repoRoot).filter((role) => !gone.has(role.agentId));
+}
+
+/**
+ * Per-agent gateway units that outlived a retired employee. Nothing is required of a retired desk, but such a unit can
+ * still hijack the host gateway, so it stays a conflict. Systemd hosts only.
+ */
+function retiredDeskUnits(ctx: Context): Array<ReturnType<typeof legacyAgentGatewayState>> {
+  if (isLaunchdHost(ctxPlatform(ctx))) return [];
+  const gone = retiredAgentIds(ctx);
+  return discoverRoles(ctx.repoRoot)
+    .filter((role) => gone.has(role.agentId) && role.deploymentSystemd !== "deferred")
+    .map((role) => legacyAgentGatewayState(ctx.homeDir, role.agentId))
+    .filter((state) => state.loaded);
+}
+
+/**
+ * The desks the scaffold owns. A retired employee's desk is a record: it is named in `retired` and nothing audits,
+ * refreshes or re-provisions it. Before FLUME-96 every scaffold pass rewrote a retired desk's scripts, and reported
+ * them missing once somebody removed them.
+ */
+function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers: string[]; retired: string[] } {
+  const gone = retiredAgentIds(ctx);
+  const everyone = discoverRoles(ctx.repoRoot);
+  const discovered = everyone.filter((role) => !gone.has(role.agentId));
+  const everyDeclaration = readDeclaredAgents(ctx);
+  const declared = everyDeclaration.filter((entry) => !gone.has(entry.agentId));
+  const retired = [...new Set([...everyone.map((role) => role.agentId), ...everyDeclaration.map((entry) => entry.agentId)])].filter((id) => gone.has(id)).sort();
+  if (everyDeclaration.length === 0) {
     const orchestrators = discovered;
     const blockers = orchestrators
       .filter((role) => roleBloodbankEnabled(role) === null)
@@ -1326,6 +1492,7 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
     return {
       roles: orchestrators.filter((role) => roleBloodbankEnabled(role) !== null),
       blockers,
+      retired,
     };
   }
 
@@ -1356,7 +1523,7 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
     }
     roles.push(role);
   }
-  return { roles, blockers };
+  return { roles, blockers, retired };
 }
 
 
@@ -1407,6 +1574,10 @@ function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleRe
     return { id: finding.id, title: finding.title, status: "blocked", summary: "SOUL-only selection preflight refused", changedFiles, details: [...details, error instanceof Error ? error.message : String(error)] };
   }
   const selection = managedHermesScaffoldRoles(ctx);
+  if (selection.retired.length) details.push(`retired, left as they are: ${selection.retired.join(", ")}`);
+  if (!selection.blockers.length && !selection.roles.length && selection.retired.length) {
+    return { id: finding.id, title: finding.title, status: "noop", summary: "Only retired desks here", changedFiles, details };
+  }
   if (selection.blockers.length || !selection.roles.length) {
     return { id: finding.id, title: finding.title, status: "blocked", summary: "No safe provisioned scaffold selection", changedFiles, details: [...details, ...selection.blockers] };
   }
@@ -3379,8 +3550,9 @@ return [
         return { id: result.id, title: result.title, status: result.status === "noop" ? "pass" : "fail", summary: result.summary, details: result.details, fixable: result.status !== "blocked" };
       }
       const selection = managedHermesScaffoldRoles(ctx);
+      const gone = selection.retired.length ? `retired, not checked: ${selection.retired.join(", ")}` : "";
       if (selection.roles.length === 0 && selection.blockers.length === 0) {
-        return { id: "hermes.pm-scaffold", title: "Hermes orchestrator scaffold parity", status: "skip", summary: "No provisioned pm or director role present", details: [], fixable: false };
+        return { id: "hermes.pm-scaffold", title: "Hermes orchestrator scaffold parity", status: "skip", summary: gone ? `Only retired desks here (${gone})` : "No provisioned pm or director role present", details: [], fixable: false };
       }
       const details: string[] = [...selection.blockers];
       const templateRoleDir = join(ctx.pjanglerRoot, "templates", "hermes-agent", "template");
@@ -3433,12 +3605,14 @@ return [
         if (!profileMetaInheritsDefault(join(role.roleDir, "runtime", "profile.yaml"))) details.push(`${prefix}: runtime/profile.yaml missing inherited default config metadata`);
         const registry = safeReadText(registryPath(ctx.homeDir));
         if (!registry?.includes(`${role.agentId}:`)) details.push(`fleet registry missing ${role.agentId}`);
+        const hidden = hiddenScaffoldFiles(ctx.repoRoot, role, managedScripts);
+        if (hidden.length) details.push(`${prefix}: git ignores ${hidden.length} untracked desk file(s), e.g. ${hidden[0]!.path} (${hidden[0]!.rule}); .gitignore needs ${scaffoldIgnoreExceptions(ctx.repoRoot, role, hidden).join(" and ")}`);
       }
       return {
         id: "hermes.pm-scaffold",
         title: "Hermes orchestrator scaffold parity",
         status: details.length === 0 ? "pass" : "fail",
-        summary: details.length === 0 ? `${selection.roles.length} orchestrator scaffold(s) verified` : `${details.length} orchestrator scaffold issue(s) detected`,
+        summary: details.length === 0 ? `${selection.roles.length} orchestrator scaffold(s) verified${gone ? ` (${gone})` : ""}` : `${details.length} orchestrator scaffold issue(s) detected`,
         details,
         fixable: selection.blockers.length === 0,
       };
@@ -3451,14 +3625,18 @@ return [
       if (selection.blockers.length > 0) {
         return { id: finding.id, title: finding.title, status: "blocked", summary: "Provisioned orchestrator manifest is invalid", changedFiles, details: selection.blockers };
       }
+      if (selection.retired.length) details.push(`retired, left as they are: ${selection.retired.join(", ")}`);
       if (selection.roles.length === 0) {
-        return { id: finding.id, title: finding.title, status: "blocked", summary: "No provisioned pm or director role present", changedFiles, details: [] };
+        return selection.retired.length
+          ? { id: finding.id, title: finding.title, status: "noop", summary: "Only retired desks here", changedFiles, details }
+          : { id: finding.id, title: finding.title, status: "blocked", summary: "No provisioned pm or director role present", changedFiles, details: [] };
       }
       const templateRoleDir = join(ctx.pjanglerRoot, "templates", "hermes-agent", "template");
       // Only consulted for the verbatim managed scripts below; the rendered
       // assets are rewritten unconditionally, exactly as before.
       const inLineage = templateLineageProbe(join(ctx.pjanglerRoot, "templates", "hermes-agent"));
       const preserved: string[] = [];
+      const manual: string[] = [];
       const scriptsOnly = process.env[SCAFFOLD_SCRIPTS_ONLY_ENV] === "1";
       if (scriptsOnly) details.push("scripts-only: refreshing .scripts/ only; SOUL, wrapper, .gitignore, runtime, profile metadata and registry rows are left alone");
       // Match Copier's provider exclusion; parity must not reintroduce Linear.
@@ -3559,8 +3737,11 @@ return [
         if (profileMetaUpdated) details.push(`updated ${profileMetaUpdated}`);
         const registryUpdated = upsertRegistryEntry(role, ctx.homeDir, changedFiles, ctx.dryRun);
         if (registryUpdated) details.push(`updated ${registryUpdated}`);
+        const unhidden = unhideScaffold(ctx.repoRoot, role, managedScripts, ctx.dryRun, changedFiles);
+        details.push(...unhidden.details);
+        manual.push(...unhidden.manual);
       }
-      details.push(...preserved);
+      details.push(...preserved, ...manual);
       // A preserved local edit means this rule cannot reach parity without
       // destroying work, so say so instead of reporting a clean pass the
       // postcondition would then contradict. Reconciling those bytes into the
@@ -3574,6 +3755,9 @@ return [
           changedFiles,
           details,
         };
+      }
+      if (manual.length > 0) {
+        return { id: finding.id, title: finding.title, status: "partial", summary: `git ignores desk files in ${manual.length} desk(s) and the rule is a person's to change`, changedFiles, details };
       }
       return {
         id: finding.id,
@@ -3699,19 +3883,20 @@ return [
     // PJAN-84: host-scoped — systemd --user units on this machine.
     scope: "host",
     audit: (ctx) => {
-      const roles = discoverRoles(ctx.repoRoot);
-      if (!roles.length) {
-        return { id: "systemd.sentinel", title: "Hermes systemd/sentinel units enabled + active", status: "skip", summary: "No Hermes roles present", details: [], fixable: false };
+      const roles = rolesInService(ctx);
+      const leftover = retiredDeskUnits(ctx);
+      if (!roles.length && !leftover.length) {
+        return { id: "systemd.sentinel", title: "Hermes systemd/sentinel units enabled + active", status: "skip", summary: "No Hermes role in service here", details: [], fixable: false };
       }
       if (isLaunchdHost(ctxPlatform(ctx))) return launchdSentinelFinding(roles, observeLaunchdGateway());
       const requiredRoles = roles.filter((role) => role.deploymentSystemd !== "deferred");
-      if (!requiredRoles.length) {
+      if (!requiredRoles.length && !leftover.length) {
         return { id: "systemd.sentinel", title: "Hermes systemd/sentinel units enabled + active", status: "pass", summary: "systemd is intentionally deferred for every local-only Hermes role", details: [], fixable: false };
       }
       const probe = systemctlUser(["is-system-running"]);
       if (!probe.ok && !/running|degraded|starting|maintenance/.test(`${probe.stdout} ${probe.stderr}`)) {
         const sysDir = join(ctx.homeDir, ".config", "systemd", "user");
-        const details: string[] = [];
+        const details = leftover.map((unit) => `${unit.unit} outlived its retired employee and should be removed; a loaded per-agent gateway unit can hijack the host role`);
         // One host gateway serves every profile (since 2026-10-11), so no per-agent
         // unit is required: the host unit must be installed, and a leftover per-agent
         // gateway unit is a conflict. The per-agent heartbeat timer is retired too
@@ -3736,7 +3921,7 @@ return [
           fixable: false,
         };
       }
-      const details: string[] = [];
+      const details = leftover.map((unit) => `${unit.unit} is still ${unit.active ? "active" : unit.enabled ? "enabled" : "present"} although its employee is retired: it conflicts with ${HOST_GATEWAY_UNIT} (one host gateway serves every profile) and should be disabled and removed`);
       // The one host gateway serves every profile: it must be enabled+active whenever any
       // role is meant to be served. flume only OBSERVES it here; it never starts it.
       if (requiredRoles.some((role) => role.serviceStateGateway !== "deferred")) {
@@ -3773,21 +3958,24 @@ return [
       if (isLaunchdHost(ctxPlatform(ctx))) {
         // flume never writes a LaunchAgent: Hermes owns `hermes gateway install`. Nothing here runs
         // 70-systemd.sh or systemctl, and a healthy launchd gateway needs nothing at all.
-        const observed = launchdSentinelFinding(discoverRoles(ctx.repoRoot), observeLaunchdGateway());
+        const observed = launchdSentinelFinding(rolesInService(ctx), observeLaunchdGateway());
         return {
           id: finding.id, title: finding.title,
           status: observed.status === "fail" || observed.status === "skip" ? "blocked" : "noop",
           summary: observed.summary, changedFiles, details: observed.details,
         };
       }
-      const roles = discoverRoles(ctx.repoRoot).filter((role) => role.deploymentSystemd !== "deferred");
-      if (!roles.length) {
+      const roles = rolesInService(ctx).filter((role) => role.deploymentSystemd !== "deferred");
+      const leftover = retiredDeskUnits(ctx);
+      if (!roles.length && !leftover.length) {
         return { id: finding.id, title: finding.title, status: "skipped", summary: "systemd is intentionally deferred for local-only Hermes roles", changedFiles, details };
       }
       const probe = systemctlUser(["is-system-running"]);
       if (!probe.ok && !/running|degraded|starting|maintenance/.test(`${probe.stdout} ${probe.stderr}`)) {
         return { id: finding.id, title: finding.title, status: "blocked", summary: "systemd --user unavailable on this host", changedFiles, details };
       }
+      // A retired desk only ever loses its unit. Its 70-systemd.sh is never run: that script also attaches the profile.
+      for (const unit of leftover) retireLegacyAgentGateway(ctx, unit, changedFiles, details);
       for (const role of roles) {
         // No per-agent unit is installed, enabled or restarted here. A leftover retired
         // gateway unit (or a manifest still pending) goes through the template's
@@ -3847,9 +4035,9 @@ return [
     id: "hermes.runtime-singleton",
     title: "Hermes singleton runtime (shared config/auth, per-agent memory)",
     audit: async (ctx) => {
-      const roles = discoverRoles(ctx.repoRoot);
+      const roles = rolesInService(ctx);
       if (!roles.length) {
-        return { id: "hermes.runtime-singleton", title: "Hermes singleton runtime (shared config/auth, per-agent memory)", status: "skip", summary: "No Hermes roles present", details: [], fixable: false };
+        return { id: "hermes.runtime-singleton", title: "Hermes singleton runtime (shared config/auth, per-agent memory)", status: "skip", summary: "No Hermes role in service here", details: [], fixable: false };
       }
       const details: string[] = [];
       for (const role of roles) {
@@ -3907,7 +4095,7 @@ return [
       };
     },
     migrate: async (ctx, finding) => {
-      const roles = discoverRoles(ctx.repoRoot);
+      const roles = rolesInService(ctx);
       const changedFiles: string[] = [];
       const details: string[] = [];
       for (const role of roles) {
@@ -4056,8 +4244,8 @@ return [
     audit: (ctx) => {
       const id = "hermes.memory-writable";
       const title = "Every agent can save to its own memory";
-      const roles = discoverRoles(ctx.repoRoot);
-      if (!roles.length) return { id, title, status: "skip", summary: "No Hermes roles present", details: [], fixable: false };
+      const roles = rolesInService(ctx);
+      if (!roles.length) return { id, title, status: "skip", summary: "No Hermes role in service here", details: [], fixable: false };
       const read = memoryFiles(ctx, roles, ["check"]);
       if ("error" in read) return { id, title, status: "warn", summary: "Built-in memory files could not be measured", details: [read.error], fixable: false };
       const details = read.files.filter((row) => row.state !== "ok").map((row) => `${row.profile} ${row.file}: ${row.reason}: ${row.path}`);
@@ -4072,8 +4260,8 @@ return [
     },
     migrate: (ctx, finding) => {
       const base = { id: finding.id, title: finding.title };
-      const roles = discoverRoles(ctx.repoRoot);
-      if (!roles.length) return { ...base, status: "noop", summary: "No Hermes roles present", changedFiles: [], details: [] };
+      const roles = rolesInService(ctx);
+      if (!roles.length) return { ...base, status: "noop", summary: "No Hermes role in service here", changedFiles: [], details: [] };
       const read = memoryFiles(ctx, roles, ctx.dryRun ? ["repair", "--dry-run"] : ["repair"]);
       if ("error" in read) return { ...base, status: "blocked", summary: "Built-in memory files could not be repaired", changedFiles: [], details: [`blocked: ${read.error}`] };
       const changed = read.files.filter((row) => row.state === "repaired" || row.state === "would-repair");
@@ -4977,9 +5165,9 @@ return [
     // PJAN-84: host-scoped — $HOME/.hermes/profiles and the launcher's HERMES_HOME.
     scope: "host",
     audit: (ctx) => {
-      const roles = discoverRoles(ctx.repoRoot);
+      const roles = rolesInService(ctx);
       if (!roles.length) {
-        return { id: "hermes.profile-wiring", title: "Launcher + systemd HERMES_HOME points at the named profile", status: "skip", summary: "No Hermes roles present", details: [], fixable: false };
+        return { id: "hermes.profile-wiring", title: "Launcher + systemd HERMES_HOME points at the named profile", status: "skip", summary: "No Hermes role in service here", details: [], fixable: false };
       }
       const details: string[] = [];
       for (const role of roles) {
@@ -5025,7 +5213,7 @@ return [
       };
     },
     migrate: (ctx, finding) => {
-      const roles = discoverRoles(ctx.repoRoot);
+      const roles = rolesInService(ctx);
       const changedFiles: string[] = [];
       const details: string[] = [];
       let unitsTouched = false;
@@ -5086,6 +5274,7 @@ return [
       const roles = discoverRoles(ctx.repoRoot);
       const details: string[] = [];
       let malformedRoleGate = false;
+      const undecided = new Set<string>();
       const registryPath = resolveAgentRegistryPath(process.env, ctx.homeDir);
       const registry = readRegistry(registryPath);
       if (!registry) {
@@ -5143,6 +5332,8 @@ return [
           details.push(`registry is missing an entry for ${role.agentId}`);
           continue;
         }
+        const retired = isRetiredRow(entry);
+        details.push(...registryRoleDrift(role, entry));
         if (role.purpose && entry.purpose !== role.purpose) details.push(`registry purpose for ${role.agentId} differs from role.yaml`);
         const entryRoleDir = String(entry.role_dir ?? "");
         if (entryRoleDir && realOrSelf(entryRoleDir) !== realOrSelf(role.roleDir)) {
@@ -5162,6 +5353,8 @@ return [
         const registryEnabled = registryBloodbankEnabled(bloodbank);
         if (registryEnabled === null) {
           details.push(`registry entry for ${role.agentId} bloodbank.enabled must be a strict boolean when present`);
+        } else if (retired) {
+          for (const line of retiredGateDrift(role, entry)) { details.push(line); undecided.add(line); }
         } else if (expectedBloodbankEnabled !== null && registryEnabled !== expectedBloodbankEnabled) {
           details.push(`registry entry for ${role.agentId} bloodbank.enabled must match role value ${expectedBloodbankEnabled} (an absent key means true)`);
         }
@@ -5169,7 +5362,7 @@ return [
           details.push(`registry entry for ${role.agentId} must advertise bloodbank { gateway_scope: fleet, target_agent_id: ${role.agentId} }`);
         }
         details.push(...registryIdentityDrift(role, entry));
-        details.push(...registryPlaneIdentityDrift(role, entry));
+        if (!retired) details.push(...registryPlaneIdentityDrift(role, entry));
         const systemd = (entry.systemd ?? {}) as Record<string, unknown>;
         for (const key of LEGACY_SYSTEMD_KEYS) {
           if (systemd[key] !== undefined) {
@@ -5194,8 +5387,9 @@ return [
         summary: details.length === 0 ? "Fleet registry is in parity" : `${details.length} registry parity issue(s) detected`,
         details,
         // A held lifecycle key (unreadable or missing source) is reported but no remediation can resolve it:
-        // if that is all that is left, the finding is not fixable, so audit and remediate converge.
-        fixable: !malformedRoleGate && details.some((detail) => !isHeldDrift(detail)),
+        // if that is all that is left, the finding is not fixable, so audit and remediate converge. The same goes for
+        // a retired row whose role.yaml disagrees: switching the row back on is not a repair.
+        fixable: !malformedRoleGate && details.some((detail) => !isHeldDrift(detail) && !undecided.has(detail)),
       };
     },
     migrate: async (ctx, finding) => {
@@ -5295,55 +5489,11 @@ return [
       for (const role of roles) {
         const entry = agents[role.agentId] as Record<string, unknown> | undefined;
         if (!entry) continue;
-        if (role.purpose && entry.purpose !== role.purpose) {
-          entry.purpose = role.purpose;
-          details.push(`project role purpose onto ${role.agentId}`);
-          dirty = true;
-        }
-        const entryRoleDir = String(entry.role_dir ?? "");
-        if (entryRoleDir && realOrSelf(entryRoleDir) !== realOrSelf(role.roleDir)) {
-          details.push(`repoint ${role.agentId} role_dir -> ${role.roleDir}`);
-          entry.role_dir = role.roleDir;
-          entry.project_path = ctx.repoRoot;
-          dirty = true;
-        }
-        // Converge on the fleet-bloodbank standard: advertise fleet routing,
-        // drop the retired per-agent consumer/checkpoint contract, and remove
-        // any leftover consumer unit file from disk.
-        const bloodbank = (entry.bloodbank ?? {}) as Record<string, unknown>;
-        const expectedBloodbankEnabled = roleBloodbankEnabled(role) ?? false;
-        if (bloodbank.enabled !== expectedBloodbankEnabled || bloodbank.gateway_scope !== "fleet" || bloodbank.target_agent_id !== role.agentId) {
-          details.push(`normalize fleet bloodbank routing for ${role.agentId} with enabled=${expectedBloodbankEnabled}`);
-          entry.bloodbank = { ...bloodbank, enabled: expectedBloodbankEnabled, gateway_scope: "fleet", target_agent_id: role.agentId };
-          dirty = true;
-        }
-        // Named agents: project role.yaml identity exactly as 80-registry.sh does.
-        if (registryIdentityDrift(role, entry).length > 0) {
-          const hindsight = (typeof entry.hindsight === "object" && entry.hindsight !== null && !Array.isArray(entry.hindsight))
-            ? { ...(entry.hindsight as Record<string, unknown>) }
-            : {};
-          if (role.identity.state === "named") {
-            details.push(`project named identity "${role.identity.name}" (bank ${role.identity.writeBank}) onto ${role.agentId}`);
-            entry.identity = role.identity.name;
-            entry.hindsight = { ...hindsight, write_bank: role.identity.writeBank, recall_banks: [...role.identity.recallBanks] };
-            dirty = true;
-          } else if (role.identity.state === "none" && typeof entry.identity === "string") {
-            const prior = entry.identity;
-            details.push(`drop stale identity "${prior}" from ${role.agentId} (role.yaml declares none)`);
-            delete entry.identity;
-            if (hindsight.write_bank === `agent-${prior}`) delete entry.hindsight;
-            dirty = true;
-          }
-        }
-        // FLUME-52: project the verified native Plane identity exactly as role.yaml records it.
-        if (role.planeIdentity && registryPlaneIdentityDrift(role, entry).length > 0) {
-          const plane = (typeof entry.plane === "object" && entry.plane !== null && !Array.isArray(entry.plane))
-            ? { ...(entry.plane as Record<string, unknown>) }
-            : {};
-          details.push(`project verified native Plane identity ${role.planeIdentity.nativeUserId} (key ${role.planeIdentity.credentialRef}) onto ${role.agentId}`);
-          entry.plane = { ...plane, member_id: role.planeIdentity.nativeUserId, key_ref: role.planeIdentity.credentialRef };
-          dirty = true;
-        }
+        const undecided = retiredGateDrift(role, entry);
+        const changes = projectRoleRow(role, entry, ctx.repoRoot);
+        details.push(...undecided, ...changes);
+        if (changes.length) dirty = true;
+        // Drop the retired per-agent consumer/checkpoint contract, and any leftover consumer unit file on disk.
         const systemd = entry.systemd as Record<string, unknown> | undefined;
         if (systemd) {
           for (const key of LEGACY_SYSTEMD_KEYS) {

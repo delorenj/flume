@@ -131,7 +131,7 @@ json.dump(d, open(p, "w"), indent=2); open(p, "a").write("\n")
 PY
 # 2. recompose the SOUL (and refresh the desk scripts) from roles/pm.md
 flume remediate hermes.pm-scaffold <repo> --dry-run     # review the diff, then without --dry-run
-# 3. project the registry row (role: pm); merges, keeps plane.scope_label and the rest
+# 3. project the registry row (role: pm); merges role.yaml onto it, keeps plane.project_id, plane.scope_label and the rest
 flume onboard pm --target-repo <repo> --yes             # run from <repo>
 # 4. the old em pass stops; the launch pass (if the repo launches) takes over
 candybar pause <repo>-em-pass                           # then flume launch enable <repo> once .launch.yaml says mode: launch

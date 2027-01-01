@@ -418,7 +418,11 @@ archived, the desk unserved live through the gateway control socket and moved to
 commit, pushed; archived copy in `~/.hermes/agents-retired/`), the row archived and
 removed from the registry. No gateway restart. It reports what only a person can do
 (`@BotFather /deletebot` for a bot no other row uses); Hindsight bank and native
-Plane user are kept as history. `flume retire` alone keeps the row: the employee
+Plane user are kept as history. `flume retire` alone turns bloodbank off in the
+row and in the desk's `role.yaml` (path-scoped commit, pushed; a run that could not land it is
+finished by running it again) and keeps the row: every audit and remediation then leaves that
+desk alone, archived or not. A live channel or a company identity still in force means in
+service, so an enrolled employee also needs the `flume identity retire` it prints. The employee
 stays in the roster, status line and Telegram. Offboarded 2026-11-24 (retired
 2026-11-18): `tolt-launch-director`, `gruvato-launch-director`,
 `green-in-between-launch-director` (and `tolt-director`, rehired the same day).
@@ -453,8 +457,8 @@ before the offboard.
 3. `flume remediate hermes.pm-scaffold <repo> --dry-run`, read the diff, apply: the SOUL is
    recomposed from `roles/pm.md`. Never hand-edit a deployed `SOUL.md`.
 4. Project the registry row (`role: pm`, other keys such as `plane.scope_label` merge and
-   survive): `flume onboard pm --target-repo <repo> --yes` (runs the template's `80-registry.sh`
-   upsert; convergent). Read it back with `flume audit <repo> --rules
+   survive): `flume onboard pm --target-repo <repo> --yes` merges what role.yaml says onto the row
+   (`plane.project_id` included; no `80-registry.sh` run; convergent). Read it back with `flume audit <repo> --rules
    hermes.launch-mode,hermes.pm-scaffold,hermes.registry-parity`.
 5. Write `.launch.yaml`, then `flume launch enable <repo>`; delete the repo's `em-pass.py` and
    `em-pass.prompt.md` (not template managed). Commit and push everything.
@@ -528,7 +532,7 @@ monitor hash matches and the agent never starts. Recipe and measurements:
 
   | rule | scope | reads |
   |---|---|---|
-  | `hermes.pm-scaffold` | project | `agents/hermes/<title>/` scripts and launcher match the pinned template |
+  | `hermes.pm-scaffold` | project | `agents/hermes/<title>/` scripts and launcher match the pinned template; retired desks are skipped and named. Also fails when a broader `.gitignore` rule (`.*`) hides the desk's scripts; the remediation adds the exceptions to the root `.gitignore` |
   | `hermes.untracked-runtimes` | project | runtime is untracked + gitignored, no gitlink, no stale `.gitmodules` |
   | `systemd.sentinel` | host | intended: host `hermes-gateway.service` loaded and active, each role's profile served (`gateway_state.json` `served_profiles`) per its declared `service_state`, and no leftover `hermes-<agent>-gateway.service` unit file. At flume 1b75896 the Linux branch still checks the retired per-agent unit (the launchd branch already reads the one host gateway); read its per-agent findings as a stale rule, and do not run its remediation on Linux |
   | `hermes.runtime-singleton` | project | real desk dir, shared links, Skillex projection (a role that declares `skills:` is read against its own selection project: manifest matches the declaration, strict marker, no pending `skillex profile show` change, no legacy `<desk>/.agents/skills`), generated `config.yaml` + present `config.delta.yaml` + pinned memory bank |

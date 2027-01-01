@@ -19,7 +19,8 @@
 // Absent means "not enrolled" / "unknown". A row whose definition EXISTS and is not enrolled, or a row that names no
 // definition at all, loses a stale `company_identity`. A row naming a definition that is missing holds it (a moved
 // checkout must never wipe identities fleet-wide); a
-// desk whose key is not the FLUME-39 shape, or a row with no desk directory, has no `gateway_consumer`. Nothing beyond
+// desk whose key is not the FLUME-39 shape, or a row with no desk directory, has no `gateway_consumer`; only a retired
+// row with an archived desk keeps the consumer it ran on, because `flume offboard` names the key to revoke from it. Nothing beyond
 // these fields is projected: no credential reference, no binding principal other than the verified Plane actor
 // (plane.key_ref stays where FLUME-52 put it). Only a definition or desk config that cannot be READ holds its key as it
 // is: guessing either way would be a lie the lifecycle machinery then repeats.
@@ -27,6 +28,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { deskGatewayConsumer } from "./gateway-desk";
+import { isRetiredRow } from "./retired";
 import type { CompanyIdentityStatus } from "./types";
 import { parseNamedAgentYaml, validateCompanyIdentity } from "./validator";
 
@@ -107,12 +109,13 @@ function companyFor(definition: string | null, row: Record<string, unknown>): Pr
   }
 }
 
-function gatewayFor(fleet: string, profile: string): Projected<string> {
+function gatewayFor(fleet: string, profile: string, row: Record<string, unknown>): Projected<string> {
   // No desk directory, no desk config: nothing maps a key for this row.
   const desk = join(fleet, "profiles", profile);
   let isDesk = false;
   try { isDesk = statSync(desk).isDirectory(); } catch { isDesk = false; }
-  if (!isDesk) return { state: "decided" };
+  // `flume retire --archive-desk` moved this desk away on purpose: the recorded consumer is the last trace of its key.
+  if (!isDesk) return { state: "decided", value: isRetiredRow(row) ? text(row.gateway_consumer) : undefined };
   const resolved = deskGatewayConsumer(fleet, profile);
   if (resolved.unreadable) return { state: "held", reason: `${join(desk, "config.yaml")} cannot be read, so the gateway key the desk runs is unknown` };
   return resolved.consumer ? { state: "decided", value: resolved.consumer } : { state: "decided" };
@@ -121,7 +124,7 @@ function gatewayFor(fleet: string, profile: string): Projected<string> {
 /** What one registry row should carry for the lifecycle. `fleet` is the Hermes fleet home (`~/.hermes`). */
 export function rowLifecycle(agentId: string, row: Record<string, unknown>, fleet: string): RowLifecycle {
   const definition = rowDefinitionPath(row);
-  return { agentId, definition, company: companyFor(definition, row), gateway: gatewayFor(fleet, text(row.profile_name)?.trim() ?? agentId) };
+  return { agentId, definition, company: companyFor(definition, row), gateway: gatewayFor(fleet, text(row.profile_name)?.trim() ?? agentId, row) };
 }
 
 const show = (value: unknown): string => (value === undefined ? "absent" : JSON.stringify(value));

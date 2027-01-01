@@ -46,8 +46,8 @@ import { readLifecycleState } from "../workforce/lifecycle-state";
 import { lifecycleDrift, rowLifecycle } from "../workforce/registry-lifecycle";
 import { withRegistryLock } from "../workforce/role";
 import { provisionMemberCredential } from "./MemberGatewayCredential";
-import { git, pushRepository } from "./offboard";
 import { updateRegistryDocumentUnlocked } from "./PreserveRegistryComments";
+import { git, pushRepository } from "./repository";
 
 export type RehireAction = "done" | "would" | "skipped" | "failed" | "next-action";
 

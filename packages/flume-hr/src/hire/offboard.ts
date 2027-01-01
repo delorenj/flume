@@ -45,6 +45,7 @@ import { retireEmployee } from "../workforce/lifecycle";
 import { readLifecycleState } from "../workforce/lifecycle-state";
 import { withRegistryLock } from "../workforce/role";
 import { updateRegistryDocumentUnlocked } from "./PreserveRegistryComments";
+import { git, pushRepository } from "./repository";
 import { retireFromService, type RetireResult } from "./retire";
 
 export type OffboardAction = "done" | "would" | "skipped" | "failed" | "next-action";
@@ -161,19 +162,6 @@ async function schedulesOf(profile: string): Promise<{ runs: ScheduledRun[]; err
 // ---------------------------------------------------------------------------------------------
 // The role directory: a path-scoped removal commit in its own repository
 // ---------------------------------------------------------------------------------------------
-
-export function git(cwd: string, args: string[], timeout = 60_000) {
-  return spawnSync("git", args, { cwd, encoding: "utf8", timeout, shell: false, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
-}
-
-/** Push the commit just made: once, then once more after a rebase onto the upstream. `command` is the manual finish when it could not. */
-export function pushRepository(repo: string): { note: string; command?: string } {
-  if (git(repo, ["rev-parse", "--abbrev-ref", "@{u}"]).status !== 0) return { note: "no upstream to push to", command: `git -C ${JSON.stringify(repo)} push -u origin HEAD` };
-  let pushed = git(repo, ["push", "-q"], 120_000);
-  if (pushed.status !== 0 && git(repo, ["pull", "-q", "--rebase", "--autostash"], 120_000).status === 0) pushed = git(repo, ["push", "-q"], 120_000);
-  if (pushed.status !== 0) return { note: `push failed: ${pushed.stderr.trim().split("\n")[0]}`, command: `git -C ${JSON.stringify(repo)} pull --rebase --autostash && git -C ${JSON.stringify(repo)} push` };
-  return { note: "pushed" };
-}
 
 /**
  * Remove `<repo>/agents/hermes/<role>`: copy the whole directory (tracked, modified, untracked and ignored files alike) to
@@ -352,7 +340,7 @@ export async function offboardEmployee(employeeId: string, options: OffboardOpti
   const stopped = () => ({ ...result, ok: false, leftBehind: [...result.leftBehind, `${employeeId} is still in the org chart: fix the failure above and re-run flume offboard ${employeeId} --apply (every step converges)`] });
 
   // 1. service: routing off, board claim gone, channels parked. Its own module, never reimplemented.
-  const service = await retireFromService(employeeId, { apply, reason, homeDir, registryPath, platform: options.platform, now: options.now });
+  const service = await retireFromService(employeeId, { apply, reason, homeDir, registryPath, platform: options.platform, now: options.now, keepRoleGate: true });
   result.service = service;
   const parts = [
     service.bloodbank.changed ? "bloodbank off" : null,

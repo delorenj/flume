@@ -8,7 +8,7 @@
 // Everything here runs the REAL built dist in a subprocess against a constructed fleet in /tmp (never the
 // live ~/.hermes). The registry is the real TOLT shape plus an unrelated row full of YAML comments.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import YAML from "yaml";
@@ -308,6 +308,89 @@ await check("a bus-ineligible claimant that is the last eligible one: the remain
   const after = body.routing[0].after;
   assert.equal(ownerOf(after, "repo:tolt"), "tolt-director");
   assert.ok(after.flags.some((flag) => flag.code === "owner-ineligible" && flag.detail.includes("repo:tolt") && flag.detail.includes("no bloodbank block")));
+});
+
+// ---- role.yaml: the gate has to reach git, not only this disk --------------------------------------
+
+/** A fleet whose one employee has a role.yaml in a repository with a remote. */
+function roleInGit() {
+  const f = fleet("schema_version: 1\nagents: {}\n");
+  const repo = join(f.home, "repo");
+  const remote = join(f.home, "remote.git");
+  const roleDir = join(repo, "agents/hermes/pm");
+  const path = join(roleDir, "role.yaml");
+  Object.assign(f.env, { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
+  mkdirSync(roleDir, { recursive: true });
+  writeFileSync(f.registry, `schema_version: 1\nagents:\n  demo-pm:\n    role_dir: ${roleDir}\n    bloodbank: {enabled: true}\n    plane: {}\n`);
+  writeFileSync(path, "agent_id: demo-pm\nrole: pm\nbloodbank:\n  enabled: true\n");
+  const git = (...args) => {
+    const r = spawnSync("git", args, { cwd: repo, env: f.env, encoding: "utf8" });
+    assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+    return r.stdout;
+  };
+  git("init", "-q", "--initial-branch=main", "--template=");
+  git("init", "-q", "--bare", "--initial-branch=main", remote);
+  git("add", "-A");
+  git("commit", "-qm", "desk");
+  git("remote", "add", "origin", remote);
+  git("push", "-qu", "origin", "HEAD");
+  const pushed = () => git("--git-dir", remote, "show", "main:agents/hermes/pm/role.yaml");
+  return { ...f, repo, remote, path, git, pushed, retire: (...args) => f.json(["retire", "demo-pm", ...args]) };
+}
+
+await check("a gate written but never committed is finished by the next run, and only then is the employee retired", async () => {
+  const f = roleInGit();
+  const hook = join(f.repo, ".git/hooks/pre-commit");
+  mkdirSync(join(hook, ".."), { recursive: true });
+  writeFileSync(hook, "#!/bin/sh\necho refused by the hook >&2\nexit 1\n", { mode: 0o755 });
+  const first = (await f.retire("--apply")).body;
+  assert.equal(first.roleGate.action, "written");
+  assert.match(first.roleGate.detail, /not committed: refused by the hook/u);
+  assert.ok(first.nextActions.includes(first.roleGate.command));
+  const preview = (await f.retire()).body;
+  assert.equal(preview.alreadyRetired, false);
+  assert.equal(preview.roleGate.action, "would-land");
+  rmSync(hook);
+  const second = (await f.retire("--apply")).body;
+  assert.equal(second.roleGate.action, "landed", JSON.stringify(second.roleGate));
+  assert.match(f.pushed(), /enabled: false/u);
+  const third = (await f.retire("--apply")).body;
+  assert.equal(third.alreadyRetired, true);
+  assert.equal(third.roleGate.action, "unchanged");
+});
+
+await check("a commit whose push failed is pushed by the next run", async () => {
+  const f = roleInGit();
+  f.git("remote", "set-url", "origin", `${f.remote}-gone`);
+  const first = (await f.retire("--apply")).body;
+  assert.match(first.roleGate.detail, /push failed/u);
+  assert.equal((await f.retire()).body.alreadyRetired, false);
+  f.git("remote", "set-url", "origin", f.remote);
+  const second = (await f.retire("--apply")).body;
+  assert.match(second.roleGate.detail, /already committed, pushed/u);
+  assert.match(f.pushed(), /enabled: false/u);
+  assert.equal((await f.retire()).body.alreadyRetired, true);
+});
+
+await check("somebody's own edit in role.yaml is never committed under the retirement's name, on any run", async () => {
+  const f = roleInGit();
+  writeFileSync(f.path, `${readFileSync(f.path, "utf8")}purpose: half a thought\n`);
+  for (const action of ["written", "landed"]) {
+    const { body } = await f.retire("--apply");
+    assert.equal(body.roleGate.action, action);
+    assert.match(body.roleGate.detail, /uncommitted edits that are not this run's/u);
+    assert.ok(body.nextActions.includes(body.roleGate.command));
+    assert.match(readFileSync(f.path, "utf8"), /enabled: false\npurpose: half a thought/u);
+    assert.match(f.git("show", "HEAD:agents/hermes/pm/role.yaml"), /enabled: true/u);
+  }
+});
+
+await check("a repository without a remote is done once the gate is committed", async () => {
+  const f = roleInGit();
+  f.git("remote", "remove", "origin");
+  const first = (await f.retire("--apply")).body;
+  assert.equal(first.roleGate.command, undefined, JSON.stringify(first.roleGate));
+  assert.equal((await f.retire()).body.alreadyRetired, true);
 });
 
 await check("a row with no bloodbank block is reported as already unroutable, and its claim is still removed", async () => {

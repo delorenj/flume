@@ -1,3 +1,4 @@
+import { ProjectRegistryRow } from "./ProjectRegistryRow";
 import { ProjectRoleDeclaration } from "./ProjectRoleDeclaration";
 import { Recipe, mergeInitResults } from "../engine/Recipe";
 import { EnsureTemplateConfig } from "./EnsureTemplateConfig";
@@ -133,6 +134,7 @@ export class HireRecipe extends Recipe {
       "WireTelegram",
       "WireEmail",
       "ProjectRoleDeclaration",
+      "ProjectRegistryRow (onboard of an existing desk)",
       "MemberGatewayCredential",
       "PrintHermesSummary (postconditions only)",
     ],
@@ -154,7 +156,7 @@ export class HireRecipe extends Recipe {
     const onboardingExisting=hireCtx.onboard && existsSync(join(ctx.targetDir,"agents","hermes",hireCtx.role??"pm","role.yaml"));
     if(onboardingExisting) hireCtx.roleDir=join(ctx.targetDir,"agents","hermes",hireCtx.role??"pm");
     const ingredients = onboardingExisting
-      ? [PromptForAgentConfig, ValidateHermesOptions, ProjectRoleDeclaration] as const
+      ? [PromptForAgentConfig, ValidateHermesOptions, ProjectRoleDeclaration, ProjectRegistryRow] as const
       : [
       PromptForAgentConfig,
       ValidateHermesOptions,

@@ -38,6 +38,7 @@ import YAML from "yaml";
 import { isRegistryServiceLocation, registryRequest, resolveRegistryLocation } from "../kernel/registryClient";
 import { loadFleetContract, resolveFleetContractPath, validateFleetContract } from "./contract";
 import { bounded, redactHome } from "./output";
+import { isRetiredRow } from "../workforce/retired";
 import { throwIfCancelled, remainingMs, type FleetRunContext } from "./runtime";
 import {
   FLEET_INVENTORY_MAX_ROWS,
@@ -939,8 +940,11 @@ export function buildInventoryRow(entry: RawEntry, ctx: InventoryContext): Fleet
   }
 
   // -- declared paths, classified and never followed -------------------------
+  // A retired employee's desk is a record. Its paths are still classified, but a missing one is no finding: the archived
+  // profile is gone on purpose, and the repair (`flume remediate org.profile-path`) would bring the desk back.
+  const inService = !isRetiredRow(entry.value);
   paths.project_path = classifyPath(projectPath.value, { directory: true });
-  if (projectPath.value && paths.project_path.classification !== "ok") {
+  if (inService && projectPath.value && paths.project_path.classification !== "ok") {
     note("project-path-unusable", "agents.{agent_id}.project_path", projectPath.source, "warn",
       `project_path is ${paths.project_path.classification}`);
   }
@@ -953,7 +957,7 @@ export function buildInventoryRow(entry: RawEntry, ctx: InventoryContext): Fleet
     }
     if (paths.desk_path.classification !== "ok" || paths.definition_path.classification !== "ok") note("specialist-desk-unusable", "agents.{agent_id}.desk_path", deskPath.source, "warn", "Portable specialist desk or definition is unavailable");
   }
-  if (roleDir.value && paths.role_dir.classification !== "ok") {
+  if (inService && roleDir.value && paths.role_dir.classification !== "ok") {
     note("role-dir-unusable", "agents.{agent_id}.role_dir", roleDir.source, "warn",
       `role_dir is ${paths.role_dir.classification}`);
   }
@@ -966,7 +970,7 @@ export function buildInventoryRow(entry: RawEntry, ctx: InventoryContext): Fleet
     : runtimeValue
       ? field(shownPath(runtimeValue), roleDir.source, "unresolved")
       : unresolved<string>(roleDir.source);
-  if (runtimeValue && paths.runtime_path.classification !== "ok") {
+  if (inService && runtimeValue && paths.runtime_path.classification !== "ok") {
     note("runtime-path-unusable", "agents.{agent_id}.role_dir", roleDir.source, "warn",
       `expected runtime directory is ${paths.runtime_path.classification}`);
   }
@@ -986,9 +990,9 @@ export function buildInventoryRow(entry: RawEntry, ctx: InventoryContext): Fleet
   let profileState: FleetFieldState = paths.profile_path.classification === "ok" ? "resolved" : "unresolved";
   if (profilePathValue && paths.profile_path.classification === "symlink") {
     profileState = "unresolved";
-    note("profile-path-symlinked", "agents.{agent_id}.profile_name", profileOwner, "error",
+    if (inService) note("profile-path-symlinked", "agents.{agent_id}.profile_name", profileOwner, "error",
       `profile root entry is a symlink to ${paths.profile_path.link_target ?? "an unreadable target"}; the contract declares service_model.profile_layout.symlink_allowed: false`);
-  } else if (profilePathValue && paths.profile_path.classification !== "ok") {
+  } else if (inService && profilePathValue && paths.profile_path.classification !== "ok") {
     note("profile-path-unusable", "agents.{agent_id}.profile_name", profileOwner, "warn",
       `profile directory is ${paths.profile_path.classification}`);
   }
@@ -1239,6 +1243,8 @@ const DIMENSIONS = {
 
 interface ConflictInput {
   rows: FleetInventoryRow[];
+  /** Employees `flume retire` took out of service (`isRetiredRow` on the raw row). */
+  retired?: ReadonlySet<string>;
   projects: ProjectIndexEntry[];
   duplicateProjectKeys: string[];
   authority: FleetAuthorityIndex;
@@ -1376,22 +1382,26 @@ export function detectConflicts(input: ConflictInput): FleetConflictGroup[] {
   for (const row of input.rows) {
     const agentId = row.agent_id.value;
     if (agentId === null) continue;
-    claim(DIMENSIONS.repo, row.repo.value, agentId);
+    // A retired employee holds no place: whoever does the job now shares its repository, project and board by
+    // design, and reporting the pair as a conflict asked for a repair that was already made. What the row still
+    // owns is its names, which a live row must not reuse.
+    const serving = !input.retired?.has(agentId);
+    if (serving) claim(DIMENSIONS.repo, row.repo.value, agentId);
     // Lexically normalized, so two spellings of one repository ("/x/y",
     // "/x/y/" and "/x/y/../y") are one claim rather than three innocent-looking
     // ones. NOT `resolve()`: the declared value is already home-redacted, and
     // resolving a "~/..." string would silently prefix it with the working
     // directory. Not `realpath` either -- following a link is what this command
     // must never do.
-    claim(DIMENSIONS.projectPath, normalizePathValue(row.paths.project_path?.declared), agentId);
+    if (serving) claim(DIMENSIONS.projectPath, normalizePathValue(row.paths.project_path?.declared), agentId);
     claim(DIMENSIONS.stableIdentity, row.identity.value, agentId);
     claim(DIMENSIONS.profileName, row.profile_name.value, agentId);
-    claim(DIMENSIONS.boardIdentifier, row.board.value?.identifier ?? null, agentId);
+    if (serving) claim(DIMENSIONS.boardIdentifier, row.board.value?.identifier ?? null, agentId);
     claim(DIMENSIONS.bloodbankTarget, row.bloodbank_target.value, agentId);
     // Under the host model the shared unit is one name for every row BY DESIGN; a conflict on it
     // would be a 33-way false group. Only a unit the contract does not declare shared can conflict.
-    if (row.gateway_unit.value !== hostUnit) claim(DIMENSIONS.gatewayUnit, row.gateway_unit.value, agentId);
-    claim(DIMENSIONS.projectId, row.project_id.value, agentId);
+    if (serving && row.gateway_unit.value !== hostUnit) claim(DIMENSIONS.gatewayUnit, row.gateway_unit.value, agentId);
+    if (serving) claim(DIMENSIONS.projectId, row.project_id.value, agentId);
   }
 
   for (const project of input.projects) {
@@ -1715,6 +1725,7 @@ export function collectFleetInventory(options: FleetInventoryOptions = {}): Flee
 
   const conflicts = detectConflicts({
     rows: allRows,
+    retired: new Set(agentRaw.entries.filter((entry) => isRetiredRow(entry.value)).map((entry) => entry.key)),
     projects,
     duplicateProjectKeys: projectRaw.duplicateKeys,
     authority,

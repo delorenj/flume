@@ -20,6 +20,15 @@
  *      (the registry contract does not declare one).
  *   3. every live chat channel is parked by calling `channelOffline` (never reimplemented), with
  *      noReload: the running gateway is left alone and the one restart is the operator's, below.
+ * And to the role's own `role.yaml`, when the employee has one:
+ *   4. `bloodbank.enabled` -> false, committed by path and pushed. role.yaml decides what the row says, so leaving it
+ *      `true` made `hermes.registry-parity` fail and its remediation switch the retired employee back on. The role
+ *      directory itself stays: a row in this shape is a retired one to every audit (`isRetiredRow`), so nothing
+ *      refreshes its scripts or re-provisions it. A run that could not commit or push the gate is finished by the
+ *      next one. (`flume offboard` skips this step: it archives the whole directory, and a rehire brings back the
+ *      gate it had.)
+ * A company identity still in force is the one thing it leaves to you (`flume identity retire` is terminal), and until
+ * then the audits rightly treat the desk as in service.
  * Then it reports, from the rows as they will be, who gets a ticket on every board the row claimed.
  *
  * With `--archive-desk` it also takes the desk out of the gateway's sight, since a retired employee's
@@ -32,18 +41,18 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import YAML from "yaml";
 import { resolveAgentRegistryPath, resolveFleetHomeDir } from "../kernel/fleet-paths";
 import { hostPlatform, isLaunchdHost, LAUNCHD_GATEWAY_LABEL } from "../kernel/host-platform";
-import { channelOffline, channelRegistryPath, CHANNEL_PLATFORMS, type ChannelPlatform } from "../workforce/channel";
+import { channelOffline, channelRegistryPath, type ChannelPlatform } from "../workforce/channel";
 import { agentsOf, boardRouting, claimedBoards, type BoardRouting, type Row } from "../workforce/board-routing";
+import { liveChannels, standingIdentity } from "../workforce/retired";
 import { withRegistryLock } from "../workforce/role";
+import { roleBloodbankEnabledText, withRoleGate, writeRoleGate } from "../workforce/role-gate";
 import { updateRegistryDocumentUnlocked } from "./PreserveRegistryComments";
-
-/** A channel in one of these is not live: nothing to park. Anything else with a block is. */
-const NOT_LIVE_STATUSES = new Set(["deferred", "disabled", "offline", "retired"]);
+import { git, pushRepository } from "./repository";
 
 export interface RetireChannel {
   platform: ChannelPlatform;
@@ -51,6 +60,19 @@ export interface RetireChannel {
   action: "parked" | "would-park" | "next-action" | "skipped";
   detail: string;
   /** The exact command to run when `action` is `next-action`. */
+  command?: string;
+}
+
+export interface RetireRoleGate {
+  /** The role.yaml that holds the gate; null when the employee has none (a portable specialist). */
+  path: string | null;
+  /**
+   * `unchanged`: it already said false, committed and pushed. `left`: not this run's to change, see `detail`.
+   * `would-land` / `landed`: it said false on this disk only, and an earlier run did not get it into git.
+   */
+  action: "absent" | "unchanged" | "left" | "would-write" | "written" | "would-land" | "landed" | "failed";
+  detail: string;
+  /** What finishes the commit or push when this run could not. */
   command?: string;
 }
 
@@ -64,6 +86,8 @@ export interface RetireResult {
   alreadyRetired: boolean;
   reason: string;
   bloodbank: { present: boolean; before: boolean | string | null; after: boolean | null; changed: boolean };
+  /** The same switch in the role's own role.yaml, which the registry row is projected from. */
+  roleGate: RetireRoleGate;
   /** The deleted `plane:` block, verbatim, so the history survives the deletion. null when the row had none. */
   removedPlane: unknown;
   channels: RetireChannel[];
@@ -86,6 +110,8 @@ export interface RetireOptions {
   platform?: NodeJS.Platform;
   /** Move the desk to `profiles-retired/` so the shared gateway stops loading it (record and desk kept). */
   archiveDesk?: boolean;
+  /** Leave role.yaml's gate as it is: `flume offboard` archives the directory, and a rehire restores it. */
+  keepRoleGate?: boolean;
   /** The archive stamp's clock; tests pin it. */
   now?: Date;
 }
@@ -107,13 +133,74 @@ export function retiredRow(row: Row): { row: Row; removedPlane: unknown; bloodba
   return { row: next, removedPlane, bloodbank: { present: Boolean(bloodbank), before, after: bloodbank ? false : null, changed } };
 }
 
-/** The platforms whose channel is live: a non-empty block whose status is not deferred/offline/retired. */
-export function liveChannels(row: Row): ChannelPlatform[] {
-  return (Object.keys(CHANNEL_PLATFORMS) as ChannelPlatform[]).filter((platform) => {
-    const block = row[platform];
-    if (!isRow(block) || Object.keys(block).length === 0) return false;
-    return !(typeof block.provisioning_status === "string" && NOT_LIVE_STATUSES.has(block.provisioning_status));
+/**
+ * How far a gate that says `false` got in git. Writing the file, committing it and pushing it can each be where a run
+ * stopped, and the next one has to pick it up there instead of reading `false` on this disk and calling it done.
+ */
+type GateLanding = "landed" | "uncommitted" | "mixed" | "unpushed";
+
+function gateLanding(dir: string, file: string, text: string): GateLanding {
+  if (git(dir, ["ls-files", "--error-unmatch", "--", file]).status !== 0) return "landed";
+  const at = (revision: string): string | null => { const shown = git(dir, ["show", `${revision}:./${file}`]); return shown.status === 0 ? shown.stdout : null; };
+  const head = at("HEAD"), staged = at("");
+  if (head !== text) {
+    // Only the gate may go in this commit: whatever else differs, in the file or staged, is somebody's own edit.
+    try { return head !== null && withRoleGate(head, false) === text && (staged === head || staged === text) ? "uncommitted" : "mixed"; } catch { return "mixed"; }
+  }
+  if (git(dir, ["remote"]).stdout.trim() === "") return "landed";
+  const upstream = at("@{u}");
+  return upstream !== null && roleBloodbankEnabledText(upstream) === "false" ? "landed" : "unpushed";
+}
+
+/** What a retire has to do about the role's own gate. Reads only. */
+function planRoleGate(employeeId: string, row: Row, keep: boolean): RetireRoleGate {
+  const path = typeof row.role_dir === "string" && row.role_dir ? join(row.role_dir, "role.yaml") : "";
+  if (!path || !existsSync(path)) return { path: null, action: "absent", detail: "the employee has no role.yaml" };
+  if (keep) return { path, action: "left", detail: "left as it is: the whole role directory is archived" };
+  try {
+    const text = readFileSync(path, "utf8");
+    const gate = roleBloodbankEnabledText(text);
+    if (gate === "invalid") return { path, action: "failed", detail: `${path}: bloodbank.enabled is not the strict YAML boolean true or false; set it to false by hand` };
+    const owner = (YAML.parse(text) as Row | null)?.agent_id;
+    if (owner !== employeeId) return { path, action: "left", detail: `${path} belongs to ${typeof owner === "string" && owner ? owner : "nobody"}, not ${employeeId}` };
+    if (gate !== "false") return { path, action: "would-write", detail: `set bloodbank.enabled ${gate || "(absent)"} -> false in ${path}, then commit and push that one file` };
+    const landing = gateLanding(dirname(path), basename(path), text);
+    return landing === "landed"
+      ? { path, action: "unchanged", detail: "role.yaml already says false" }
+      : { path, action: "would-land", detail: `${landing === "unpushed" ? "push" : "commit and push"} ${path}, which already says false on this disk only` };
+  } catch (error) {
+    return { path, action: "failed", detail: `${path}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+}
+
+/** Write the planned gate, then land it: a path-scoped commit of the gate and nothing else, and a push. */
+function applyRoleGate(plan: RetireRoleGate & { path: string }, employeeId: string, reason: string): RetireRoleGate {
+  const { path } = plan;
+  const dir = dirname(path), file = basename(path);
+  const at = `git -C ${JSON.stringify(dir)}`;
+  const message = `chore(agents): retire ${employeeId}`;
+  let text: string;
+  try { text = writeRoleGate(path, false); } catch (error) {
+    return { path, action: "failed", detail: `${path}: ${error instanceof Error ? error.message : String(error)}` };
+  }
+  const wrote = plan.action === "would-write";
+  const done = (note: string, command?: string): RetireRoleGate => ({
+    path, action: wrote ? "written" : "landed", detail: `${wrote ? "set bloodbank.enabled -> false in" : "bloodbank.enabled was already false in"} ${path} (${note})`, ...(command ? { command } : {}),
   });
+  if (git(dir, ["ls-files", "--error-unmatch", "--", file]).status !== 0) return done("not tracked in a git repository, nothing to commit");
+  const commit = `${at} commit -m ${JSON.stringify(message)} -- ${file}`;
+  const landing = gateLanding(dir, file, text);
+  let note = "already committed";
+  if (landing === "mixed") return done("not committed: the file also carries uncommitted edits that are not this run's", `${commit} && ${at} push`);
+  if (landing === "uncommitted") {
+    if (readFileSync(path, "utf8") !== text) return done("not committed: somebody edited the file just now", `${commit} && ${at} push`);
+    // Path-scoped: other agents' staged work in this repository is never swept into the commit.
+    const committed = git(dir, ["commit", "-q", "-m", `${message}\n\n${reason}. Written by flume retire so role.yaml and the registry row both say the employee is off the bus.`, "--", file]);
+    if (committed.status !== 0) return done(`not committed: ${(committed.stderr || committed.stdout).trim().split("\n")[0]}`, `${commit} && ${at} push`);
+    note = `commit ${git(dir, ["rev-parse", "--short", "HEAD"]).stdout.trim()}`;
+  }
+  const pushed = pushRepository(dir);
+  return done(`${note}, ${pushed.note}`, pushed.command);
 }
 
 function failure(base: Omit<RetireResult, "ok" | "errors">, errors: string[]): RetireResult {
@@ -127,6 +214,7 @@ export async function retireFromService(employeeId: string, options: RetireOptio
   const base: Omit<RetireResult, "ok" | "errors"> = {
     employeeId, registryPath, found: false, applied: false, alreadyRetired: false, reason,
     bloodbank: { present: false, before: null, after: null, changed: false },
+    roleGate: { path: null, action: "absent", detail: "" },
     removedPlane: null, channels: [], routing: [], flags: [], nextActions: [], leftBehind: [],
     desk: { path: "", action: "absent", archivedTo: null },
   };
@@ -144,10 +232,11 @@ export async function retireFromService(employeeId: string, options: RetireOptio
   const planned = retiredRow(row);
   const live = liveChannels(row);
   const needsRegistryWrite = planned.bloodbank.changed || Object.hasOwn(row, "plane");
+  const roleGate = planRoleGate(employeeId, row, Boolean(options.keepRoleGate));
   const result: RetireResult = {
     ...base, ok: true, found: true,
-    alreadyRetired: !needsRegistryWrite && live.length === 0,
-    bloodbank: planned.bloodbank, removedPlane: planned.removedPlane,
+    alreadyRetired: !needsRegistryWrite && !["would-write", "would-land"].includes(roleGate.action) && live.length === 0,
+    bloodbank: planned.bloodbank, roleGate, removedPlane: planned.removedPlane,
     errors: [],
   };
 
@@ -161,6 +250,10 @@ export async function retireFromService(employeeId: string, options: RetireOptio
     return { board, before, after: boardRouting(after, board, known) };
   });
   result.flags = result.routing.flatMap((entry) => entry.after.flags.map((flag) => `${flag.code}: ${flag.detail}`));
+  // Offboard retires the identity itself; here it is a separate, terminal step, and until it is taken the employee counts as in service.
+  const identity = options.keepRoleGate ? undefined : standingIdentity(row);
+  if (identity) result.nextActions.push(`flume identity retire ${employeeId} --apply  # the company identity is still ${identity}: audits treat the desk as in service until it is retired`);
+  else if (!options.keepRoleGate && row.employment === "portable-specialist") result.nextActions.push(`flume offboard ${employeeId} --apply  # a portable specialist without a company identity has nothing else that says they left`);
   if (result.bloodbank.present === false) result.nextActions.push(`${employeeId} has no bloodbank block: already unroutable by the bus; nothing to disable`);
 
   // Name what survives BEFORE touching anything, so a dry run reports the list an apply does.
@@ -175,7 +268,7 @@ export async function retireFromService(employeeId: string, options: RetireOptio
     result.leftBehind.push(`desk ${desk}: the shared gateway keeps loading it until the desk is removed AND the gateway restarted (re-run with --archive-desk to move it to ${join(fleetHome, "profiles-retired")}/, then ${restart}; never raw systemctl)`);
   }
   const roleDir = typeof row.role_dir === "string" ? row.role_dir : undefined;
-  if (roleDir && existsSync(roleDir)) result.leftBehind.push(`role directory ${roleDir} (tracked in its own repository)`);
+  if (roleDir && existsSync(roleDir)) result.leftBehind.push(`role directory ${roleDir}: kept with the record; no audit asks for its scripts and no scaffold refresh touches it while the row is retired (flume offboard ${employeeId} removes it)`);
   if (isLaunchdHost(options.platform ?? hostPlatform())) {
     result.leftBehind.push(`gateway: per-agent units are not observable on a launchd host; the multiplexed ${LAUNCHD_GATEWAY_LABEL} keeps serving profile ${profileName} until its desk is removed and the gateway restarted (hermes gateway restart)`);
   } else {
@@ -207,6 +300,14 @@ export async function retireFromService(employeeId: string, options: RetireOptio
       return { ...result, ok: false, errors: [`could not write the org chart: ${error instanceof Error ? error.message : String(error)}`] };
     }
   }
+
+  // The role's own gate, after the row it decides: a failure here leaves the employee out of service, and says so.
+  if (options.apply && ["would-write", "would-land"].includes(roleGate.action) && roleGate.path) {
+    result.roleGate = applyRoleGate({ ...roleGate, path: roleGate.path }, employeeId, reason);
+    if (result.roleGate.action !== "failed") result.applied = true;
+    if (result.roleGate.command) result.nextActions.push(result.roleGate.command);
+  }
+  if (result.roleGate.action === "failed") result.errors.push(`role.yaml: ${result.roleGate.detail}`);
 
   // Channels: park each live one with the existing channelOffline, never reimplemented.
   for (const platform of live) {
@@ -258,9 +359,6 @@ export async function retireFromService(employeeId: string, options: RetireOptio
   if (options.apply && (result.channels.some((channel) => channel.action === "parked") || result.desk.action === "archived")) {
     result.nextActions.push(`${restart}  # one restart, after the last change; this run left the live gateway alone`);
   }
-  if (roleDir && existsSync(roleDir) && result.desk.action !== "kept") {
-    result.nextActions.push(`git rm -r -q ${JSON.stringify(roleDir)} in its repository, then commit  # so no scaffold refresh re-provisions the role`);
-  }
   return result;
 }
 
@@ -278,6 +376,8 @@ export function formatRetireResult(result: RetireResult): string {
   lines.push(`    ${result.registryPath}`);
   const verb = result.applied ? "" : "would ";
   if (result.bloodbank.changed) lines.push(`  ${verb}set bloodbank.enabled ${String(result.bloodbank.before ?? "(absent)")} -> false`);
+  if (["written", "landed"].includes(result.roleGate.action)) lines.push(`  ${result.roleGate.detail}`);
+  if (["would-write", "would-land"].includes(result.roleGate.action)) lines.push(`  would ${result.roleGate.detail}`);
   if (result.removedPlane !== null) lines.push(`  ${verb}remove the plane claim: ${JSON.stringify(result.removedPlane)}`);
   if (result.desk.action === "archived" || result.desk.action === "would-archive") lines.push(`  ${result.desk.action === "archived" ? "" : "would "}archive the desk ${result.desk.path} -> ${result.desk.archivedTo}`);
   for (const channel of result.channels) lines.push(`  ${channel.platform}: ${channel.action} - ${channel.detail}${channel.command ? `\n      run: ${channel.command}` : ""}`);

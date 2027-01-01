@@ -78,14 +78,22 @@ try{
   const after=snapshot(f.repo);assert.equal(f.remediate().status,'noop');assert.deepEqual(f.remediate('--dry-run').changedFiles,[]);assert.deepEqual(snapshot(f.repo),after);
   pass('canonical preview/apply removes only shipped obsolete helpers, updates heartbeat and composes four holds; runtime/local state survives and repeats converge');
 
-  const m=fixture('modified',{authored:true,modified:true,retired:true});
+  const m=fixture('modified',{authored:true,modified:true});
   const mSoul=snapshot(join(m.role,'SOUL.md')),mRuntime=snapshot(join(m.role,'runtime/SOUL.md')),mRegistry=snapshot(m.registry),mHelper=snapshot(join(m.role,'.scripts/managed-execution.py'));
   const partial=m.remediate();assert.equal(partial.status,'partial');
   assert.match(partial.details.join('\n'),/preserved .scripts\/managed-execution.py \(locally-modified/);
   assert.deepEqual(snapshot(join(m.role,'SOUL.md')),mSoul);assert.deepEqual(snapshot(join(m.role,'runtime/SOUL.md')),mRuntime);
   assert.deepEqual(snapshot(m.registry),mRegistry);assert.deepEqual(snapshot(join(m.role,'.scripts/managed-execution.py')),mHelper);
   assert.equal(m.audit().status,'fail');assert.match(m.audit().details.join('\n'),/locally-modified content/);
-  pass('modified obsolete helper and authored persona remain visible failures, and a retired registry row stays disabled');
+  pass('modified obsolete helper and authored persona remain visible failures');
+
+  // FLUME-96: a retired desk is a record. Even a stock obsolete helper stays where it is, and nothing is reported.
+  const gone=fixture('retired',{retired:true});
+  const goneBefore={repo:snapshot(gone.repo),registry:snapshot(gone.registry)};
+  assert.equal(gone.remediate().status,'noop');
+  assert.deepEqual({repo:snapshot(gone.repo),registry:snapshot(gone.registry)},goneBefore);
+  assert.equal(gone.audit().status,'skip');
+  pass('a retired desk is neither refreshed nor reported, and its registry row stays disabled');
 
   for(const kind of ['symlink','directory','parent-link']){
     const s=fixture(kind),path=join(s.role,'.scripts/managed-execution.py'),outside=join(work,`${kind}-outside`);
