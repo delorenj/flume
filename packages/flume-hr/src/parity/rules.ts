@@ -2781,6 +2781,69 @@ function memberProblemDetails(fleetRoot: string, baseProblems: readonly string[]
 }
 
 
+/** The Bloodbank plugin, whose final-answer observer must be in every desk that receives requests. */
+const REPLY_OBSERVER_PLUGIN = "bloodbank-platform";
+
+interface ReplyObserverScan {
+  /** Why no desk can be judged, when none can: nothing on this host loads the plugin, or Bloodbank never installed it. */
+  unused?: string;
+  unavailable?: string;
+  desks: number;
+  missing: Array<{ agentId: string; profile: string; profileDir: string }>;
+  problems: string[];
+}
+
+function pluginLoaded(cfg: any): boolean {
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+  // Hermes gives `disabled` precedence over `enabled`.
+  return list(cfg?.plugins?.enabled).includes(REPLY_OBSERVER_PLUGIN) && !list(cfg?.plugins?.disabled).includes(REPLY_OBSERVER_PLUGIN);
+}
+
+/** Which desks the gateway routes to lack the observer, read from the links and configs alone (`hermes.reply-observer`). */
+function scanReplyObserver(ctx: Context, base: any): ReplyObserverScan {
+  const fleetRoot = fleetHome(ctx);
+  const scan: ReplyObserverScan = { desks: 0, missing: [], problems: [] };
+  if (!pluginLoaded(base)) return { ...scan, unused: `the fleet base does not load ${REPLY_OBSERVER_PLUGIN}, so this host answers no Bloodbank requests` };
+  const source = join(fleetRoot, "plugins", REPLY_OBSERVER_PLUGIN);
+  let expected: string;
+  try {
+    expected = realpathSync(source);
+  } catch {
+    return { ...scan, unavailable: `${source} is missing: install it with bloodbank/services/hermes-gateway/hermes-plugin/install.sh` };
+  }
+  const registry = readRegistry(resolveAgentRegistryPath(process.env, ctx.homeDir, fleetRoot));
+  for (const [agentId, raw] of Object.entries(registry ?? {})) {
+    const entry = (raw ?? {}) as Record<string, unknown>;
+    const gate = entry.bloodbank as Record<string, unknown> | undefined;
+    // The gateway's own routing gate: a bloodbank block, and `enabled` absent or exactly true.
+    if (isRetiredRow(entry) || !gate || typeof gate !== "object" || ("enabled" in gate && gate.enabled !== true)) continue;
+    const profile = String(entry.profile_name || agentId);
+    const profileDir = join(fleetRoot, "profiles", profile);
+    const generated = safeReadText(join(profileDir, "config.yaml"));
+    let cfg: any = null;
+    if (generated !== null) { try { cfg = YAML.parse(generated); } catch { cfg = null; } }
+    // A desk with no readable config is another rule's finding (registry-parity, runtime-singleton).
+    if (!cfg) continue;
+    scan.desks += 1;
+    if (!pluginLoaded(cfg)) {
+      scan.problems.push(`${agentId}: its config does not load ${REPLY_OBSERVER_PLUGIN}, so the gateway refuses every Bloodbank request to it; remove the plugins override from ${join(profileDir, "config.delta.yaml")}, then re-render: hermes-profile-config.py render --profile ${profile}`);
+      continue;
+    }
+    const link = join(profileDir, "plugins", REPLY_OBSERVER_PLUGIN);
+    if (!lstatIfPresent(link)) {
+      scan.missing.push({ agentId, profile, profileDir });
+      continue;
+    }
+    let actual: string | null = null;
+    try { actual = realpathSync(link); } catch { /* dangling */ }
+    if (actual !== expected) {
+      scan.problems.push(`${agentId}: ${link} ${actual === null ? "is a dangling link" : `is ${actual}, not ${expected}`}; the gateway refuses every Bloodbank request to it. Move it aside, then run flume remediate hermes.reply-observer`);
+    }
+  }
+  return scan;
+}
+
+
 function fleetBinPath(ctx: Context): string {
   const candidates = [
     process.env.HERMES_FLEET_BIN,
@@ -4606,6 +4669,91 @@ return [
         `Edit ${join(fleetHome(ctx), "config.yaml")} (platform_toolsets.bloodbank), then re-render each named desk with hermes-profile-config.py render --profile <name>. Do not use render --all while legacy profiles without a config.delta.yaml exist.`,
       ],
     }),
+  },
+  {
+    // A desk without the Bloodbank reply observer is never given a request.
+    //
+    // The gateway records an answer through hooks the bloodbank-platform plugin
+    // registers on the routed desk's own plugin manager, and refuses a request
+    // it could not record ("final_answer_capture_unavailable_before_dispatch")
+    // rather than lose the reply. Enabling the plugin is not enough: each desk
+    // also needs the link under <desk>/plugins. Hiring places it, but five desks
+    // hired before it did had none, and every request to them was refused for a
+    // month (Arnold 12 times) with nothing here saying so (FLUME-67, FLUME-109).
+    //
+    // This proves the link and the config, not that the running gateway loaded
+    // them: Hermes reads plugins once, at start.
+    id: "hermes.reply-observer",
+    title: "Every desk can receive Bloodbank requests and answer them",
+    // Host-scoped: $HOME/.hermes/{config.yaml,agents-registry.yaml,plugins,profiles}.
+    scope: "host",
+    audit: (ctx) => {
+      const id = "hermes.reply-observer";
+      const title = "Every desk can receive Bloodbank requests and answer them";
+      if (!discoverRoles(ctx.repoRoot).length) {
+        return { id, title, status: "skip", summary: "No Hermes roles present", details: [], fixable: false };
+      }
+      const basePath = join(fleetHome(ctx), "config.yaml");
+      const rawBase = safeReadText(basePath);
+      let base: any = null;
+      if (rawBase !== null) { try { base = YAML.parse(rawBase) ?? {}; } catch { base = null; } }
+      // hermes.fleet-config owns a missing or unparseable base; reporting it twice is noise.
+      if (base === null) return { id, title, status: "skip", summary: `fleet base config missing or unparseable: ${basePath}`, details: [], fixable: false };
+      const scan = scanReplyObserver(ctx, base);
+      if (scan.unused) return { id, title, status: "skip", summary: scan.unused, details: [], fixable: false };
+      const details = [
+        ...(scan.unavailable ? [scan.unavailable] : []),
+        ...scan.missing.map((desk) => `${desk.agentId}: no ${REPLY_OBSERVER_PLUGIN} link in ${join(desk.profileDir, "plugins")}, so the gateway refuses every Bloodbank request to it`),
+        ...scan.problems,
+      ];
+      return {
+        id,
+        title,
+        status: details.length === 0 ? "pass" : "fail",
+        summary: details.length === 0 ? `The reply observer is linked in all ${scan.desks} desk(s) the gateway routes to`
+          : scan.unavailable ? "The Bloodbank plugin is not installed on this host"
+          : `${scan.missing.length + scan.problems.length} of ${scan.desks} desk(s) cannot receive a Bloodbank request`,
+        details,
+        fixable: scan.missing.length > 0,
+      };
+    },
+    migrate: (ctx, finding) => {
+      let base: any = null;
+      try { base = YAML.parse(safeReadText(join(fleetHome(ctx), "config.yaml")) ?? ""); } catch { /* the audit already said so */ }
+      const scan = scanReplyObserver(ctx, base);
+      const changedFiles: string[] = [];
+      // What sits there instead of the link belongs to somebody: named, never replaced.
+      const details = [...(scan.unavailable ? [scan.unavailable] : []), ...scan.problems];
+      let blocked = details.length;
+      const root = resolveFlumeRoot();
+      for (const desk of scan.missing) {
+        const link = join(desk.profileDir, "plugins", REPLY_OBSERVER_PLUGIN);
+        // The same writer a hire uses: it checks the plugin and links it under the desk's lock.
+        const run = spawnSync("python3", [join(root, "scripts/specialist-observer.py"), ...(ctx.dryRun ? ["--check"] : []), "--current-config",
+          "--source", join(fleetHome(ctx), "plugins", REPLY_OBSERVER_PLUGIN), "--profile", desk.profileDir,
+          "--base-config", join(fleetHome(ctx), "config.yaml"),
+          "--lock-source", join(root, "templates/hermes-agent/template/.scripts/lib/profile-config-lock.py")],
+        { encoding: "utf8", timeout: 35_000, env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } });
+        if (run.error || run.status !== 0) {
+          blocked += 1;
+          details.push(`${desk.agentId}: ${run.error?.message || run.stderr.trim() || "the observer could not be linked"}`);
+          continue;
+        }
+        changedFiles.push(link);
+        details.push(`${desk.agentId}: ${ctx.dryRun ? "would link" : "linked"} the reply observer`);
+      }
+      if (changedFiles.length) details.push(`The gateway loads plugins when it starts${ctx.dryRun ? "" : ": run hermes-gateway-restart --reason 'load the reply observer'"}`);
+      return {
+        id: finding.id,
+        title: finding.title,
+        status: blocked ? (changedFiles.length ? "partial" : "blocked") : changedFiles.length ? (ctx.dryRun ? "skipped" : "applied") : "noop",
+        summary: changedFiles.length || blocked
+          ? `${ctx.dryRun ? "Would link" : "Linked"} the reply observer into ${changedFiles.length} desk(s)${blocked ? `; ${blocked} need an operator` : ""}`
+          : "No changes required",
+        changedFiles,
+        details,
+      };
+    },
   },
   {
     // Policy: ALL agent inference goes through api.automaticai.io -- the main

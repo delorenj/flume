@@ -19,7 +19,7 @@
 // These assert the audit REPORTS those states — a rule that only ever passes
 // is indistinguishable from a rule that does nothing.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync, symlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -989,6 +989,71 @@ const withoutKey = (obj, key) => Object.fromEntries(Object.entries(obj).filter((
   writeRegistry(fleet, { "voice-pm": { role: "pm", profile_name: "voice-pm" } });
   const f = auditRule(repo, fleet, "hermes.wake-word-session");
   assert.match(f.text, /voice-pm: wake_word\.enabled is true .*render --profile voice-pm/, "a member enabling its own wake word is named");
+}
+
+// 23b. A desk without the Bloodbank reply observer is refused every request
+//      (FLUME-67). Enabling the plugin is not enough: the desk needs its own link.
+{
+  const RULE = "hermes.reply-observer";
+  const loads = { plugins: { enabled: [...BASE_CONFIG.plugins.enabled, "bloodbank-platform"] } };
+  const gate = (profile) => ({ role: "pm", profile_name: profile, bloodbank: { gateway_scope: "fleet", target_agent_id: profile } });
+  // The shape Bloodbank installs: a link in the fleet home onto its own source, hooks registered directly.
+  const installPlugin = (fleet) => {
+    const source = tmp("pjangler-observer-plugin-");
+    const pkg = join(source, "bloodbank_hermes_gateway");
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(join(source, "plugin.yaml"), "name: bloodbank-platform\nkind: platform\n");
+    writeFileSync(join(source, "__init__.py"), "from bloodbank_hermes_gateway import register\n");
+    writeFileSync(join(pkg, "__init__.py"), "from .adapter import register\n");
+    writeFileSync(join(pkg, "adapter.py"), "from .plugin import register_hooks\ndef register(ctx):\n    register_hooks(ctx)\n");
+    const hooks = ["pre_llm_call", "post_llm_call", "on_session_end"];
+    writeFileSync(join(pkg, "plugin.py"), `${hooks.map((h) => `def ${h}(**kw):\n    pass\n`).join("")}def register_hooks(ctx):\n${hooks.map((h) => `    ctx.register_hook("${h}", ${h})\n`).join("")}`);
+    mkdirSync(join(fleet, "plugins"), { recursive: true });
+    symlinkSync(source, join(fleet, "plugins", "bloodbank-platform"));
+    return source;
+  };
+  const linkOf = (fleet, name) => join(fleet, "profiles", name, "plugins", "bloodbank-platform");
+
+  const off = auditRule(repo, makeFleet({}), RULE);
+  assert.equal(off.status, "skip", "a host whose fleet base does not load the plugin answers no Bloodbank requests");
+
+  const fleet = makeFleet({ overrides: loads });
+  for (const name of ["linked-pm", "bare-pm", "foreign-pm", "quiet-pm", "opted-out-pm"]) addProfile(fleet, name, { ...BASE_CONFIG, ...loads });
+  addProfile(fleet, "opted-out-pm", { ...BASE_CONFIG, plugins: { ...loads.plugins, disabled: ["bloodbank-platform"] } });
+  writeRegistry(fleet, {
+    "linked-pm": gate("linked-pm"), "bare-pm": gate("bare-pm"), "foreign-pm": gate("foreign-pm"), "opted-out-pm": gate("opted-out-pm"),
+    "quiet-pm": { ...gate("quiet-pm"), bloodbank: { ...gate("quiet-pm").bloodbank, enabled: false } },
+  });
+  const uninstalled = auditRule(repo, fleet, RULE);
+  assert.equal(uninstalled.status, "fail");
+  assert.match(uninstalled.text, /not installed on this host[\s\S]*hermes-plugin\/install\.sh/, "a host without the plugin is one finding, not one per desk");
+  assert.equal(uninstalled.fixable, false);
+
+  const source = installPlugin(fleet);
+  mkdirSync(join(fleet, "profiles", "linked-pm", "plugins"));
+  symlinkSync(source, linkOf(fleet, "linked-pm"));
+  mkdirSync(linkOf(fleet, "foreign-pm"), { recursive: true });
+  const f = auditRule(repo, fleet, RULE);
+  assert.equal(f.status, "fail");
+  assert.equal(f.fixable, true);
+  assert.match(f.summary, /^3 of 4 desk\(s\) cannot receive a Bloodbank request$/);
+  assert.match(f.text, /bare-pm: no bloodbank-platform link/);
+  assert.match(f.text, /foreign-pm: .* is .*foreign-pm.*, not /);
+  assert.match(f.text, /opted-out-pm: its config does not load bloodbank-platform/);
+  assert.doesNotMatch(f.text, /linked-pm|quiet-pm/, "a linked desk and a desk the gateway is told not to route to are not findings");
+
+  const plan = remediate(repo, fleet, RULE, ["--dry-run"]);
+  assert.match(JSON.stringify(plan), /would link the reply observer/);
+  assert.equal(existsSync(linkOf(fleet, "bare-pm")), false, "a dry run links nothing");
+
+  const done = remediate(repo, fleet, RULE);
+  assert.match(JSON.stringify(done), /bare-pm: linked the reply observer/);
+  assert.match(JSON.stringify(done), /hermes-gateway-restart/, "the operator is told the gateway must restart to load it");
+  assert.equal(readlinkSync(linkOf(fleet, "bare-pm")), realpathSync(source));
+  assert.ok(lstatSync(linkOf(fleet, "foreign-pm")).isDirectory(), "what sits there instead of the link is never replaced");
+  const after = auditRule(repo, fleet, RULE);
+  assert.match(after.summary, /^2 of 4 /);
+  assert.equal(after.fixable, false, "nothing left that the repair may touch");
 }
 
 // 24. A literal op:// value in a Hermes .env is sent as the key: every import

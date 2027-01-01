@@ -22,6 +22,7 @@
     "hermes.role-declaration",
     "hermes.fleet-config",
     "hermes.bloodbank-toolsets",
+    "hermes.reply-observer",
     "hermes.gateway-routing",
     "hermes.dotenv-no-op-refs",
     "hermes.wake-word-session",
