@@ -38,8 +38,14 @@ const fixture = () => ({
     "renamed-pm": { repo: "renamed", profile_name: "renamed-pm", bloodbank: on("someone-else") },
     "bare-pm": { repo: "bare" },
     "no-profile-pm": { repo: "no-profile", bloodbank: on("no-profile-pm") },
-    // A portable specialist has no repository, so it routes nothing.
+    // A portable specialist has no repository and no board, so it routes nothing.
     "marge": { profile_name: "marge", desk_path: `/home/${SECRET}/marge`, bloodbank: on("marge") },
+    // No repository, yet tickets find these two: one by its board, one by its name.
+    "desk": { profile_name: "desk", desk_path: `/home/${SECRET}/desk`, bloodbank: on("desk"), plane: { project_id: "desk-board", identifier: 33, scope_label: "area/ui", scope_default: true } },
+    "nameless-pm": { profile_name: "nameless-pm", bloodbank: on("nameless-pm") },
+    // The gateway compares exactly, so a target or a profile that only looks right does not count.
+    "padded-pm": { repo: "padded", profile_name: "padded-pm", bloodbank: on(" padded-pm ") },
+    "numeric-pm": { repo: "numeric", profile_name: 123, bloodbank: on("numeric-pm") },
   },
 });
 const write = (value) => writeFileSync(registry, typeof value === "string" ? value : YAML.stringify(value));
@@ -62,8 +68,12 @@ test("the projection holds the routing claims and none of the registry's other f
   assert.deepEqual(Object.fromEntries(agents.map((agent) => [agent.agent_id, [agent.repo, agent.fleet.eligible, agent.fleet.reason]])), {
     "alpha-pm": ["alpha", true, "eligible"], // no `enabled` key means enabled
     "bare-pm": ["bare", false, "no-profile"],
+    "desk": [null, true, "eligible"],
+    "nameless-pm": [null, true, "eligible"],
     "no-profile-pm": ["no-profile", false, "no-profile"],
+    "numeric-pm": ["numeric", false, "no-profile"],
     "off-pm": ["off", false, "disabled"],
+    "padded-pm": ["padded", false, "target-mismatch"],
     "private-pm": ["private", false, "not-fleet"],
     "renamed-pm": ["renamed", false, "target-mismatch"],
     "shared-a-pm": ["shared-a", true, "eligible"],
@@ -73,7 +83,10 @@ test("the projection holds the routing claims and none of the registry's other f
   });
   const board = (id) => agents.find((agent) => agent.agent_id === id).board;
   assert.deepEqual(board("alpha-pm"), { ids: [BOARD, "alpha-legacy"], workspace: "acme", identifier: "ALPHA", scope_labels: [], scope_default: false });
-  assert.equal(board("unbound-pm"), null);
+  assert.equal(board("bare-pm"), null);
+  // No board yet, but the name route still needs the workspace to ask the right Plane.
+  assert.deepEqual(board("unbound-pm"), { ids: [], workspace: "acme", identifier: "UNB", scope_labels: [], scope_default: false });
+  assert.deepEqual(board("desk"), { ids: ["desk-board"], identifier: "33", scope_labels: ["area/ui"], scope_default: true });
   // Two rows claim one board: both claims come through, with what a reader needs to choose between them.
   assert.deepEqual(board("shared-a-pm"), { ids: [SHARED], workspace: "acme", identifier: "SHR", scope_labels: [], scope_default: true });
   assert.deepEqual(board("shared-b-pm"), { ids: [SHARED], workspace: "acme", identifier: "SHR", scope_labels: ["repo:b", "repo:b2"], scope_default: false });
@@ -91,7 +104,16 @@ const broken = {
   "a repo that is no text": [{ schema_version: 1, agents: { "a-pm": { repo: [SECRET] } } }, "registry-malformed"],
   "a path where the repo belongs": [{ schema_version: 1, agents: { "a-pm": { repo: `/home/${SECRET}` } } }, "registry-malformed"],
   "a vault reference where the workspace belongs": [{ schema_version: 1, agents: { "a-pm": { repo: "a", plane: { project_id: BOARD, workspace: `op://${SECRET}/x` } } } }, "registry-malformed"],
-  "a vault reference as a scope label": [{ schema_version: 1, agents: { "a-pm": { repo: "a", plane: { project_id: BOARD, scope_label: `op://${SECRET}/x` } } } }, "registry-malformed"],
+  ...Object.fromEntries(Object.entries({
+    "a vault reference as a scope label": { scope_label: `op://${SECRET}/x` },
+    "a vault reference inside a scope label": { scope_label: ["repo:a", `key op://${SECRET}/x`] },
+    "a path inside a scope label": { scope_label: `see /home/${SECRET}` },
+    "a home path inside a scope label": { scope_label: `dir=~/${SECRET}` },
+    "a scope label that is no text": { scope_label: [7] },
+    "a default that is no boolean": { scope_default: SECRET },
+    "a board id that is no text": { board_id: [SECRET] },
+  }).map(([what, plane]) => [what, [{ schema_version: 1, agents: { "a-pm": { repo: "a", plane: { project_id: BOARD, ...plane } } } }, "registry-malformed"]])),
+  "a plane block that is no mapping": [{ schema_version: 1, agents: { "a-pm": { repo: "a", plane: [SECRET] } } }, "registry-malformed"],
 };
 
 test("a registry it cannot read whole gives no projection, and the refusal repeats none of it", () => {
@@ -136,7 +158,7 @@ test("only a caller with the token reads it, and a caller without one learns not
       const ok = await get(url, bearer);
       assert.equal(ok.status, 200);
       assert.equal(ok.headers.get("cache-control"), "no-store");
-      assert.equal(ok.body.agents.length, 10);
+      assert.equal(ok.body.agents.length, 14);
       assert.ok(!JSON.stringify(ok.body).includes(SECRET));
     }
     const denied = [undefined, "", "Bearer", "Bearer ", `Bearer ${"0".repeat(64)}`, `Bearer ${sha(token)}`, token, `Basic ${token}`, `Bearer ${token} `.repeat(2), `Bearer ${token}x`];

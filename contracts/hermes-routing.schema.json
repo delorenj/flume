@@ -40,7 +40,7 @@
       "required": ["agent_id", "repo", "fleet", "board"],
       "properties": {
         "agent_id": { "type": "string", "maxLength": 128, "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$" },
-        "repo": { "$ref": "#/$defs/slug" },
+        "repo": { "description": "null: the row names no repository. It is listed because it claims a board or is called <repo>-pm.", "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/slug" }] },
         "fleet": {
           "type": "object",
           "additionalProperties": false,
@@ -54,7 +54,7 @@
           "else": { "properties": { "reason": { "not": { "const": "eligible" } } } }
         },
         "board": {
-          "description": "null: the row names no board. Ask the project registry by repo; never a checkout on the host.",
+          "description": "null: the row says nothing about a board. Ask the project registry by repo; never a checkout on the host.",
           "oneOf": [
             { "type": "null" },
             {
@@ -62,10 +62,10 @@
               "additionalProperties": false,
               "required": ["ids", "scope_labels", "scope_default"],
               "properties": {
-                "ids": { "type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/slug" }, "description": "Every id this row answers to on the wire; the first is the board's own." },
+                "ids": { "type": "array", "maxItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/slug" }, "description": "Every id this row answers to on the wire; the first is the board's own. Empty: the row claims no board and only says which workspace and identifier its project uses." },
                 "workspace": { "$ref": "#/$defs/slug" },
                 "identifier": { "$ref": "#/$defs/slug" },
-                "scope_labels": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!op://)[^/~\\s][^\\r\\n]*$" } },
+                "scope_labels": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^(?!.*(?:^|[^A-Za-z0-9])[/~])\\S[^\\r\\n]*$" } },
                 "scope_default": { "type": "boolean" }
               }
             }

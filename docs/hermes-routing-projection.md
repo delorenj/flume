@@ -19,13 +19,14 @@ token are separate decisions.
 
 ## What a reader gets
 
-One entry per registry row that has a repository, sorted by `agent_id`:
+One entry per registry row something can route to (it has a repository, claims a board, or is called
+`<repo>-pm`, the name the node falls back to), sorted by `agent_id`:
 
 | Field | Meaning |
 | --- | --- |
-| `agent_id`, `repo` | Who answers for which repository. Several rows may name one repo or one board; every claim is listed. |
-| `fleet.eligible`, `fleet.reason` | Whether fleet commands may be addressed to this agent, and why not (`disabled`, `invalid-activation`, `not-fleet`, `target-mismatch`, `no-profile`, `no-bloodbank`). Same four checks, in the same order, as the node's own resolver. |
-| `board` | The Plane board the row claims: `ids` (the first is the board's own), `workspace`, `identifier`, `scope_labels`, `scope_default`. `null` means the row names none: ask the project registry by `repo`, never a checkout on the host. |
+| `agent_id`, `repo` | Who answers for which repository. Several rows may name one repo or one board; every claim is listed. `repo` is `null` when the row names none. |
+| `fleet.eligible`, `fleet.reason` | Whether fleet commands may be addressed to this agent, and why not (`disabled`, `invalid-activation`, `not-fleet`, `target-mismatch`, `no-profile`, `no-bloodbank`). Same four checks, in the same order, as the node's own resolver, compared exactly as the gateway does: a target id with a space around it does not count. |
+| `board` | The Plane board the row claims: `ids` (the first is the board's own), `workspace`, `identifier`, `scope_labels`, `scope_default`. Empty `ids` means the row claims no board and only says which workspace and identifier its project uses. `null` means it says nothing: ask the project registry by `repo`, never a checkout on the host. |
 
 Choosing between several claims on one board is unchanged: `scope_default` first, then id; a ticket
 label that one claimant declares picks that claimant. The chosen owner is then checked for
@@ -62,7 +63,7 @@ The registry is read for every request, and the service keeps no copy:
 | Answer | When |
 | --- | --- |
 | `503 registry-unavailable` | The file is missing or unreadable. |
-| `503 registry-malformed` | Not YAML, another `schema_version`, a row that is not a mapping, or a projected value outside the contract's shapes (a path or a vault reference in a name field). One bad row refuses the whole document: a partial table would route tickets to the wrong place without saying so. |
+| `503 registry-malformed` | Not YAML, another `schema_version`, a row or a `plane` block that is not a mapping, a board claim written as anything but text, or a projected value outside the contract's shapes (a path or a vault reference in a name or a label). One bad row refuses the whole document: a partial table would route tickets to the wrong place without saying so. |
 
 Keeping the last good answer through an outage is the reader's job, because only the reader knows
 how old its copy is. The responses carry a code; the service log adds which row and field, never a

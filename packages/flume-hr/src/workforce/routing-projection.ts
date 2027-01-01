@@ -7,7 +7,7 @@
  * claim) as one closed document (contracts/hermes-routing.schema.json), and serves it to callers holding a token.
  *
  * It owns no second opinion: eligibility, board ids and scope labels come from board-routing.ts, the same rules the
- * node applies. A registry it cannot read whole gives no answer at all, never a partial or an older one; keeping the
+ * node applies, and where the node's two resolvers differ the gateway's own exact check decides. A registry it cannot read whole gives no answer at all, never a partial or an older one; keeping the
  * last good answer through an outage is the reader's job, because only the reader knows how old its copy is.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -28,7 +28,7 @@ const AGENT_ID = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
 
 export interface RoutingAgent {
   agent_id: string;
-  repo: string;
+  repo: string | null;
   fleet: { eligible: boolean; reason: EligibilityCode };
   board: { ids: string[]; workspace?: string; identifier?: string; scope_labels: string[]; scope_default: boolean } | null;
 }
@@ -48,7 +48,35 @@ const malformed = (message: string) => new RoutingProjectionError("registry-malf
 
 const mapping = (value: unknown): Row | undefined =>
   value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Row) : undefined;
-const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+/** A scalar the node reads as text: a blank one is absent, and a number (an unquoted `identifier: 33`) is its digits. */
+const text = (value: unknown): string | undefined =>
+  (typeof value === "string" || (typeof value === "number" && Number.isFinite(value))) && String(value).trim() ? String(value).trim() : undefined;
+const isText = (value: unknown) => value === undefined || value === null || typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
+
+/** The row's `plane` block. A claim written in a shape nobody reads would look like no claim at all, so it is refused. */
+function planeOf(id: string, row: Row): Row | undefined {
+  if (row.plane === undefined || row.plane === null) return undefined;
+  const plane = mapping(row.plane);
+  if (!plane) throw malformed(`the plane block of ${id} is not a mapping`);
+  for (const field of ["project_id", "board_id", "workspace", "identifier"]) {
+    if (!isText(plane[field])) throw malformed(`plane.${field} of ${id} is not text`);
+  }
+  const labels = plane.scope_label ?? plane.scope_labels ?? [];
+  if (!(Array.isArray(labels) ? labels : [labels]).every((label) => typeof label === "string")) throw malformed(`a scope label of ${id} is not text`);
+  if (plane.scope_default !== undefined && plane.scope_default !== null && typeof plane.scope_default !== "boolean") throw malformed(`plane.scope_default of ${id} is not true or false`);
+  return plane;
+}
+
+/**
+ * The board rules forgive a padded target and a numeric profile; the repo rules and the gateway, which has the last
+ * word on every command, do not. One verdict has to hold for all three, so it is the gateway's.
+ */
+function fleetVerdict(id: string, row: Row): RoutingAgent["fleet"] {
+  const { eligible, code } = fleetEligibility(id, row);
+  if (eligible && typeof row.profile_name !== "string") return { eligible: false, reason: "no-profile" };
+  if (eligible && mapping(row.bloodbank)?.target_agent_id !== id) return { eligible: false, reason: "target-mismatch" };
+  return { eligible, reason: code };
+}
 
 /** Project exact registry bytes. Throws rather than answer from a registry any part of which it does not understand. */
 export function projectHermesRouting(source: string | Buffer, now = new Date()): HermesRouting {
@@ -66,19 +94,18 @@ export function projectHermesRouting(source: string | Buffer, now = new Date()):
     if (!AGENT_ID.test(id)) throw malformed("an agent id is not a canonical lowercase slug");
     const row = mapping(raw);
     if (!row) throw malformed(`the row of ${id} is not a mapping`);
-    // A row without a repository routes nothing: no repo lookup finds it and its board would name no repo.
     if (row.repo !== undefined && row.repo !== null && typeof row.repo !== "string") throw malformed(`the repo of ${id} is not text`);
-    const repo = text(row.repo);
-    if (!repo) continue;
-    const plane = mapping(row.plane);
+    const repo = text(row.repo) ?? null;
+    const plane = planeOf(id, row);
     const ids = claimedBoards(row);
-    const { eligible, code } = fleetEligibility(id, row);
     const workspace = text(plane?.workspace), identifier = text(plane?.identifier);
+    // A row is found by its repo, by a board it claims, or by being called <repo>-pm. Nothing looks up any other.
+    if (!repo && !ids.length && !id.endsWith("-pm")) continue;
     agents.push({
       agent_id: id,
       repo,
-      fleet: { eligible, reason: code },
-      board: plane && ids.length
+      fleet: fleetVerdict(id, row),
+      board: plane && (ids.length || workspace || identifier)
         ? { ids, ...(workspace ? { workspace } : {}), ...(identifier ? { identifier } : {}), scope_labels: scopeLabelsOf(plane), scope_default: plane.scope_default === true }
         : null,
     });
