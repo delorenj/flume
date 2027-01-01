@@ -4648,11 +4648,11 @@ return [
           const extraModels = [...configuredModels].filter((model) => !requiredModels.has(model) && !isAutoFamilyName(model, gw));
           if (missingModels.length) problems.push(`providers.${gw.provider}.models omits ${missingModels.join(", ")}`);
           if (extraModels.length) problems.push(`providers.${gw.provider}.models adds uncurated route(s): ${extraModels.join(", ")}`);
-          // Hermes sends delegation.reasoning_effort only when the child's provider is literally
-          // "custom", and a delegated child gets the configured NAME, so the effort never reaches
-          // the gateway and the route default applies (kimi-2.8 = max: the whole budget spent
-          // thinking). Provider extra_body is merged into every request and does arrive.
-          if (blank(provider.extra_body?.reasoning_effort)) problems.push(`providers.${gw.provider}.extra_body.reasoning_effort is unset: Hermes never sends delegation.reasoning_effort for a named provider, so the route's default effort applies (kimi-2.8 defaults to max)`);
+          // The level for every call that resolves no effort of its own. Since Hermes fork d80415f6e5 a
+          // call's own effort (by source, delegation.reasoning_effort) replaces this key, so it is only
+          // the default; without it such a call gets the route's default (kimi-2.8 = max: the whole
+          // budget spent thinking).
+          if (blank(provider.extra_body?.reasoning_effort)) problems.push(`providers.${gw.provider}.extra_body.reasoning_effort is unset: a call that sets no effort of its own gets the route's default (kimi-2.8 defaults to max)`);
         }
         const d = cfg?.delegation ?? {};
         if (d.provider !== gw.provider) problems.push(`delegation.provider is "${d.provider ?? ""}", not "${gw.provider}": workers call a provider directly`);

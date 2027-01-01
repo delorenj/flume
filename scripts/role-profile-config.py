@@ -101,6 +101,11 @@ with r.PROFILE_LOCK.ProfileConfigLock(pdir):
     # THE expected config (base + delta + every renderer pin, e.g. terminal.cwd from the registry row);
     # a bare deep_merge here rewrote the desk's config.yaml without its pin.
     merged = r.expected_config(r.load_yaml(r.BASE), delta, pdir)
+    # Before the delta changes: a refused render must leave the desk as it was.
+    try:
+        r.refuse_unabsorbed(pdir / "config.yaml", merged)
+    except r.UnabsorbedEdits as exc:
+        raise SystemExit(str(exc))
     text = r.dump_yaml(delta)
     if not delta_path.exists() or delta_path.read_text() != text:
         tmp = delta_path.with_name(".config.delta.yaml.role-tmp")

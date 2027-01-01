@@ -512,8 +512,10 @@ monitor hash matches and the agent never starts. Recipe and measurements:
 - **Never hand-edit `~/.hermes/profiles/<p>/config.yaml` — it is GENERATED.** Edit
   `config.delta.yaml` (override-only, usually 0–10 lines) then
   `hermes-profile-config.py render`. `check` is the drift gate. If Hermes itself
-  wrote to a generated config (`/model`, onboarding), `absorb` folds it back
-  before the next render, so an in-agent change is never silently lost. The
+  wrote to a generated config (`/model`, onboarding), the next render leaves that
+  desk alone, names the edited keys and exits 1. `absorb --profile <p>` moves them
+  into the delta; `render --discard-edits` drops them. Every writer that
+  re-renders a desk (voice, channel, role, gateway) refuses the same way. The
   generated file carries a render marker in its header; a `config.yaml` without
   one is a hand-forked copy and `hermes.runtime-singleton` fails it.
 - Every initial seed, channel, voice, render, absorb, recovery, and backfill path
@@ -759,8 +761,9 @@ as a turn on the `bloodbank` platform. The toolsets that turn gets come from
   Do **not** write `platform_toolsets.bloodbank: []` in a delta: it works, but it
   is exactly the list override `hermes.delta-list-override` reports.
 - **Rolling it out.** Edit the base, then `hermes-profile-config.py render
-  --profile <name>` per desk. Never `render --all` while legacy desks without a
-  `config.delta.yaml` exist (`check` lists them). If you script the loop in zsh,
+  --profile <name>` per desk, or `render --all`: a desk without a
+  `config.delta.yaml`, or with edits its delta does not hold, is left as it is and
+  named. If you script the loop in zsh,
   iterate with `while IFS= read -r p`, not `for p in $VAR`: zsh does not
   word-split, the whole list becomes one argument, and a `grep` on the error text
   can look like success. Verify with `hermes-profile-config.py check`, not with

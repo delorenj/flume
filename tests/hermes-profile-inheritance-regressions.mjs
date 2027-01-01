@@ -560,12 +560,11 @@ for (const role of ["director", "em", "hr-director", "director-of-communications
   assert.match(ipm.text, /adds uncurated route\(s\): automaticai\/ipm-auto/, "a client family is not the operator's auto family");
 }
 {
-  // Hermes only sends delegation.reasoning_effort for a provider literally named "custom";
-  // a delegated child gets the configured name, so without a provider extra_body effort the
-  // gateway applies the route default (kimi-2.8 = max).
+  // The provider's extra_body effort is the default for a call that resolves none of its own;
+  // without it the gateway applies the route default (kimi-2.8 = max).
   const { extra_body: _dropped, ...noEffort } = BASE_CONFIG.providers.automaticai;
   const out = audit(repo, makeFleet({ overrides: { providers: { automaticai: noEffort } } }));
-  assert.match(out, /providers\.automaticai\.extra_body\.reasoning_effort is unset: Hermes never sends delegation\.reasoning_effort for a named provider/,
+  assert.match(out, /providers\.automaticai\.extra_body\.reasoning_effort is unset: a call that sets no effort of its own gets the route's default/,
     "a gateway provider with no explicit effort must be reported: the route default is max");
 }
 {

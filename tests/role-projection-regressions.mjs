@@ -55,6 +55,22 @@ try {
   for(let i=0;i<2;i++) await api.projectRoleDeclaration(role,'demo-dev','demo-dev',options);
   assert.equal(readFileSync(org,'utf8'),before);assert.match(before,/# precious top comment/);assert.match(before,/# department comment/);assert.match(before,/# precious other employee/);assert.match(before,/unrelated/);
   console.log('PASS AC-2 convergent projection twice, comments and unrelated employee retained');
+  {
+    // A choice Hermes saved into config.yaml (`/model`) is in no delta: a role change may not drop it.
+    const config=join(desk,'config.yaml'),delta=join(desk,'config.delta.yaml'),rendered=readFileSync(config,'utf8'),deltaBefore=readFileSync(delta,'utf8');
+    const edited=YAML.stringify({...YAML.parse(rendered),model:{provider:'automaticai',default:'automaticai/fixture/chosen-in-chat'}});
+    writeFileSync(config,edited);
+    await assert.rejects(api.projectRoleDeclaration({...role,chain:chain.slice(1)},'demo-dev','demo-dev',options),error=>{
+      assert.match(error.message,/config\.yaml holds 1 edit\(s\) that config\.delta\.yaml does not: model\.default/);
+      assert.match(error.message,/absorb --profile demo-dev/);
+      assert.doesNotMatch(error.message,/Traceback|chosen-in-chat/);
+      return true;
+    });
+    assert.equal(readFileSync(config,'utf8'),edited,'the edited config is left alone');
+    assert.equal(readFileSync(delta,'utf8'),deltaBefore,'a refused role change does not touch the delta');
+    writeFileSync(config,rendered);
+    console.log('PASS a role change never drops what only config.yaml holds (FLUME-135)');
+  }
   for(const [label,negative,needle] of [
     ['route',{...role,chain:['automaticai/personal/sol-5.5']},'sol-5.5'],
     ['reference',{...role,reports_to:'missing-boss'},'missing-boss'],
