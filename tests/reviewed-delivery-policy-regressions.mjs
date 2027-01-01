@@ -101,6 +101,7 @@ try {
         /\*\*Nothing hurt:\*\* stop\. Write nothing/,
         /file the change yourself, never ask the operator to file it/,
         /`px task create "<the change>" --idempotency-key improve:<closed ref> -d /,
+        /\*\*Filing fails, or you may not write to that board:\*\* say exactly that in one comment on the closed ticket, with the proposed change and its owner/,
         /Never say a ticket was filed without its ref/,
         /never paste logs, credentials, personal details or private paths/,
         /never delays or reopens the close, starts the improvement, or adds a clock/,
