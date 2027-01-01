@@ -76,6 +76,9 @@ mechanical mapping is exact:
 - `flume identity readiness` — `--probe <PROBE>`, `--json`
 - `flume identity recent` — `--touch <TOUCH>`, `--at <AT>`, `--source <SOURCE>`, `--apply`, `--json`
 - `flume identity recall` — `--narrow`, `--json`
+- `flume routing`
+- `flume routing show` — `--registry <REGISTRY>`
+- `flume routing serve` — `--registry <REGISTRY>`, `--host <HOST>`, `--port <PORT>`
 - `flume access`
 - `flume access serve` — `--config <CONFIG>`, `--host <HOST>`, `--port <PORT>`
 - `flume access run` — `--cwd <CWD>`

@@ -351,6 +351,24 @@ cmd identity subcommand_required=#true help="Company identity: one subject and a
 		arg <employee> help="Registry id, unhired specialist, or person name (must be a NAMED person)"
 	}
 }
+cmd routing subcommand_required=#true help="The routing claims of the Hermes registry (who answers for a repo, which boards they claim), without the rest of it" {
+	cmd show help="Print the routing projection of this host's registry (contracts/hermes-routing.schema.json); read-only" {
+		flag --registry help="Registry file (default: HERMES_AGENTS_REGISTRY, HERMES_FLEET_REGISTRY_FILE or ~/.hermes/agents-registry.yaml)" {
+			arg <REGISTRY>
+		}
+	}
+	cmd serve help="Serve the projection at GET /v1/hermes-routing to callers whose bearer token matches FLUME_ROUTING_TOKEN_SHA256 (one or two SHA-256 digests, never the token)" {
+		flag --registry help="Registry file (default: as for show)" {
+			arg <REGISTRY>
+		}
+		flag --host help="Listen host (default: 127.0.0.1)" {
+			arg <HOST>
+		}
+		flag --port help="Listen port (default: 8788)" {
+			arg <PORT>
+		}
+	}
+}
 cmd access subcommand_required=#true help="Employee access: authenticate requests by Cloudflare Access assertion plus a launcher-signed run" {
 	cmd serve help="Run the access facade (fixture grants; GitHub App installation tokens for service github; POST /v1/mail/authorize for the agents-facade Worker's mailbox reads); put Cloudflare Access in front of it" {
 		flag --config help="Access configuration (default: FLUME_ACCESS_CONFIG or ~/.config/flume/employee-access.yaml)" {

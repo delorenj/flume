@@ -44,8 +44,9 @@ import { PROVISION_GROUPS, provisionEmployee, type ProvisionGroup } from "./work
 import { identityReadiness } from "./workforce/readiness";
 import { employeeManifest, formatManifestMarkdown, formatManifestResult, projectManifest } from "./workforce/manifest";
 import { effectiveRecall, readRecency, touchProject } from "./workforce/recency";
-import { channelList, channelOffline, channelOnline, channelVerify, formatChannelList, formatChannelResult, formatChannelVerify } from "./workforce/channel";
+import { channelList, channelOffline, channelOnline, channelVerify, formatChannelList, formatChannelResult, formatChannelVerify, channelRegistryPath } from "./workforce/channel";
 import { accessConfigPath, accessRuntime, execWithGithubToken, githubInspect, loadAccessConfig, printableResult, requestAccess, requestMail, startAccessServer } from "./workforce/access";
+import { readHermesRouting, ROUTING_TOKENS_ENV, routingTokenDigests, startRoutingServer } from "./workforce/routing-projection";
 import { githubApiBase, githubEvidence } from "./workforce/github";
 import { formatCommentResult, postComment, verifyComments } from "./workforce/comment";
 import { formatPlaneCommentResult, verifyPlaneComments } from "./workforce/plane";
@@ -670,6 +671,43 @@ identityCmd
   .option("--json", "Output machine-parseable JSON")
   .action(async (employee: string, options) => {
     await identityResult(async () => effectiveRecall(employee, { narrow: Boolean(options.narrow) }), options.json);
+  });
+
+// ============================================================================
+// HERMES ROUTING PROJECTION
+// ============================================================================
+
+const routingCmd = program
+  .command("routing")
+  .description("The routing claims of the Hermes registry (who answers for a repo, which boards they claim), without the rest of it");
+
+routingCmd
+  .command("show")
+  .description("Print the routing projection of this host's registry (contracts/hermes-routing.schema.json); read-only")
+  .option("--registry <path>", "Registry file (default: HERMES_AGENTS_REGISTRY, HERMES_FLEET_REGISTRY_FILE or ~/.hermes/agents-registry.yaml)")
+  .action(async (options) => {
+    try { await writeStdout(`${JSON.stringify(await readHermesRouting(options.registry ?? channelRegistryPath()), null, 2)}\n`); }
+    catch (error) { console.error((error as Error).message); await exitAfterFlush(1); }
+  });
+
+routingCmd
+  .command("serve")
+  .description(`Serve the projection at GET /v1/hermes-routing to callers whose bearer token matches ${ROUTING_TOKENS_ENV} (one or two SHA-256 digests, never the token)`)
+  .option("--registry <path>", "Registry file (default: as for show)")
+  .option("--host <host>", "Listen host (default: 127.0.0.1)")
+  .option("--port <port>", "Listen port (default: 8788)", (value: string) => Number(value))
+  .action(async (options) => {
+    try {
+      const digests = routingTokenDigests(process.env[ROUTING_TOKENS_ENV]);
+      const { server, url } = await startRoutingServer({ registry: options.registry ?? channelRegistryPath(), digests, host: options.host, port: options.port });
+      await writeStdout(`${JSON.stringify({ event: "listening", url })}\n`);
+      const stop = () => { server.close(() => process.exit(0)); server.closeAllConnections(); };
+      process.once("SIGTERM", stop);
+      process.once("SIGINT", stop);
+    } catch (error) {
+      console.error((error as Error).message);
+      await exitAfterFlush(1);
+    }
   });
 
 // ============================================================================

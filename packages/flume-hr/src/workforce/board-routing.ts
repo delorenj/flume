@@ -51,25 +51,29 @@ export function claimedBoards(row: unknown): string[] {
   return [...new Set([text(plane.project_id), text(plane.board_id)].filter(Boolean))];
 }
 
+/** Why a row does or does not take fleet commands, as a word a consumer can act on; `why` is the sentence for a person. */
+export type EligibilityCode = "eligible" | "no-profile" | "no-bloodbank" | "disabled" | "invalid-activation" | "not-fleet" | "target-mismatch";
+
 export interface Eligibility {
   eligible: boolean;
+  code: EligibilityCode;
   why: string;
 }
 
 /** Mirrors the four checks in `resolveFleetAgentForBoard`, in the same order. */
 export function fleetEligibility(agentId: string, row: Row): Eligibility {
-  if (!text(row.profile_name)) return { eligible: false, why: `${agentId} has no profile_name` };
+  if (!text(row.profile_name)) return { eligible: false, code: "no-profile", why: `${agentId} has no profile_name` };
   const bloodbank = mapping(row.bloodbank);
-  if (!bloodbank) return { eligible: false, why: `${agentId} has no bloodbank block` };
+  if (!bloodbank) return { eligible: false, code: "no-bloodbank", why: `${agentId} has no bloodbank block` };
   if (Object.hasOwn(bloodbank, "enabled")) {
-    if (bloodbank.enabled === false) return { eligible: false, why: `${agentId} is registry-defined but bloodbank.enabled is false` };
-    if (bloodbank.enabled !== true) return { eligible: false, why: `${agentId} has an invalid bloodbank.enabled (it must be a YAML boolean or absent)` };
+    if (bloodbank.enabled === false) return { eligible: false, code: "disabled", why: `${agentId} is registry-defined but bloodbank.enabled is false` };
+    if (bloodbank.enabled !== true) return { eligible: false, code: "invalid-activation", why: `${agentId} has an invalid bloodbank.enabled (it must be a YAML boolean or absent)` };
   }
-  if (bloodbank.gateway_scope !== "fleet") return { eligible: false, why: `${agentId} gateway_scope is not 'fleet'` };
+  if (bloodbank.gateway_scope !== "fleet") return { eligible: false, code: "not-fleet", why: `${agentId} gateway_scope is not 'fleet'` };
   if (text(bloodbank.target_agent_id) !== agentId) {
-    return { eligible: false, why: `${agentId} target_agent_id mismatch (${text(bloodbank.target_agent_id) || "unset"})` };
+    return { eligible: false, code: "target-mismatch", why: `${agentId} target_agent_id mismatch (${text(bloodbank.target_agent_id) || "unset"})` };
   }
-  return { eligible: true, why: "eligible" };
+  return { eligible: true, code: "eligible", why: "eligible" };
 }
 
 export interface Claimant extends Eligibility {

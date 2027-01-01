@@ -9,6 +9,7 @@ export * from "./company.js";
 export * from "./readiness.js";
 export * from "./recency.js";
 export * from "./access.js";
+export * from "./routing-projection.js";
 export * from "./github.js";
 export * from "./comment.js";
 export * from "./plane.js";

@@ -54,6 +54,8 @@ flume identity adopt-actor <employee> github  # record the employee's GitHub bot
 flume identity adopt-actor <employee> plane --board <b>  # Pilot (px identity verify) verifies the employee's own Plane user on every board; static PAT, expiry not observable (docs/employee-access.md)
 flume identity readiness                   # what is unproven about the accounts; --probe cloudflare measures with GETs only
 
+flume routing show                         # the routing claims of the Hermes registry (repo -> agent, boards, fleet eligibility) without paths, references or identities; `routing serve` answers token holders over HTTP (docs/hermes-routing-projection.md)
+
 flume access serve                         # employee access facade: Access assertion + launcher-signed run; fixture grants, plus GitHub App installation tokens for service github (docs/employee-access.md)
 flume access run <employee> -- <cmd>       # trusted launcher for any command; `flume launch` is the Hermes equivalent
 flume access request --service s --resource r --permission p   # plain client; the employee comes from the launcher, never a flag

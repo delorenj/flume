@@ -9,6 +9,7 @@ import roleSchema from "../../../../contracts/role.schema.json";
 import companyIdentitySchema from "../../../../contracts/company-identity.schema.json";
 import employeeAccessSchema from "../../../../contracts/employee-access.schema.json";
 import identityProvisioningSchema from "../../../../contracts/identity-provisioning.schema.json";
+import hermesRoutingSchema from "../../../../contracts/hermes-routing.schema.json";
 import { readRoleIdentity } from "./identity";
 import type { AgentSkillsBinding, CompanyIdentity, NamedAgentContract, ResolvedNamedAgentContract, ResolvedSkill, ValidationDiagnostic, ValidationOptions } from "./types.js";
 
@@ -31,6 +32,7 @@ const validateAccessRequestSchema = ajv.getSchema(`${employeeAccessSchema.$id}#/
 const validateMailRequestSchema = ajv.getSchema(`${employeeAccessSchema.$id}#/$defs/mail_request`)!;
 const validateAccessConfigSchema = ajv.getSchema(`${employeeAccessSchema.$id}#/$defs/config`)!;
 const validateProvisioningConfigSchema = ajv.getSchema(identityProvisioningSchema.$id)!;
+const validateHermesRoutingSchema = ajv.compile(hermesRoutingSchema);
 
 /** Fingerprint the very objects compiled above, not schemas read from disk after startup. */
 export const LOADED_IDENTITY_SCHEMAS = Object.freeze(Object.fromEntries([
@@ -60,6 +62,11 @@ export function accessConfigProblems(input: unknown): string[] {
 /** Problems with the operator-authored provisioning configuration, or an empty list. */
 export function provisioningConfigProblems(input: unknown): string[] {
   return validateProvisioningConfigSchema(input) ? [] : schemaProblems(validateProvisioningConfigSchema);
+}
+
+/** Problems with a Hermes routing projection (FLUME-129), or an empty list: field and keyword only, never the value. */
+export function hermesRoutingProblems(input: unknown): string[] {
+  return validateHermesRoutingSchema(input) ? [] : schemaProblems(validateHermesRoutingSchema);
 }
 
 /** The company mail subdomain every personal address lives under. */
