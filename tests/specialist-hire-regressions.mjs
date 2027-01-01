@@ -406,6 +406,60 @@ syncBuiltinESMExports();
     }
     pass('malformed workspaces and an empty bank_mission are refused before any mutation');
   }
+  // FLUME-146: a specialist's domains bring their home and linked projects, read from the project registry on every render.
+  {
+    const d=await fixture('domains');
+    const state=join(d.dir,'registry.json'),port=join(d.dir,'registry.port'),banks=join(d.dir,'banks.txt');
+    const publish=(projects,specialist='specialist')=>writeFileSync(state,JSON.stringify({
+      domains:{music:{name:'Music',repo_path:'/repos/MusicHome',domain:{specialist,projects}},other:{repo_path:'/repos/other',domain:{specialist:'someone-else',projects:['player']}}},
+      projects:{player:{repo_path:'/repos/Player'},'long-id':{repo_path:'/repos/short'},third:{repo_path:'/repos/third'},lost:{repo_path:null},
+        ...Object.fromEntries(Array.from({length:14},(_,i)=>[`extra-${i}`,{repo_path:`/repos/extra-${i}`}]))}}));
+    publish(['player','long-id']);
+    writeFileSync(banks,['infra','Player','short','third',...Array.from({length:14},(_,i)=>`extra-${i}`)].join('\n'));
+    // spawnSync blocks this process, so the registry answers from its own.
+    const server=spawn(process.execPath,['-e',`const fs=require("fs");const s=require("http").createServer((q,r)=>{r.setHeader("content-type","application/json");r.end(q.url==="/v1/registry"?fs.readFileSync(${JSON.stringify(state)}):"{}")});s.listen(0,"127.0.0.1",()=>{fs.writeFileSync(${JSON.stringify(port)}+".tmp",String(s.address().port));fs.renameSync(${JSON.stringify(port)}+".tmp",${JSON.stringify(port)})})`],{stdio:'ignore'});
+    try{
+      for(let i=0;i<200&&!existsSync(port);i++)await new Promise(done=>setTimeout(done,50));
+      const up={PJ_PROJECT_REGISTRY:`http://127.0.0.1:${readFileSync(port,'utf8')}`,PJ_REGISTRY_URL:'',FLUME_HINDSIGHT_BANK_CHECK:'on',FLUME_HINDSIGHT_BANK_LIST_FILE:banks};
+      const down={...up,PJ_PROJECT_REGISTRY:'http://127.0.0.1:1'};
+      const soul=()=>readFileSync(join(d.profile,'SOUL.md'),'utf8'),recall=()=>JSON.parse(readFileSync(join(d.profile,'hindsight/config.json'),'utf8')).recall_additional_banks;
+      d.contract.domains=['music'];d.contract.workspaces=[{path:'/repos/Player',bank:'infra',note:'mine, by hand'}];d.save();
+      const offline=d.run(['hire','--definition',d.definition,'--dry-run','--json'],down);
+      assert.equal(offline.status,0,'a registry outage never blocks a hire');assert.match(offline.stderr,/WARNING specialist: domains music not read, using only what agent\.yaml declares/u);
+      assert.equal(JSON.parse(offline.stdout).projection.domains.source,'none');
+      const hired=d.json(d.run(['hire','--definition',d.definition,'--json'],up));
+      assert.deepEqual(hired.projection.domains.workspaces.map(w=>[w.path,w.bank]),[['/repos/MusicHome',undefined],['/repos/short','short']],'home first, then edges in order; the hand-written root is not repeated');
+      assert.deepEqual(recall(),['infra','short'],'a home nobody has a bank for adds none, and the hand-written bank stands');
+      assert.ok(soul().includes('- /repos/Player (project bank: infra): mine, by hand\n'));
+      assert.ok(soul().includes('- /repos/MusicHome: Home of your music domain; read its AGENTS.md first.\n'));
+      assert.ok(soul().includes('- /repos/short (project bank: short): Project in your music domain; its own PM owns the work there.\n'));
+      assert.equal(readFileSync(join(d.desk,'agent.yaml'),'utf8'),readFileSync(d.definition,'utf8'),'nothing derived is written into the definition');
+      assert.ok(d.json(d.run(['audit','--employee','specialist','--json'],up)).ok);
+      const outage=d.run(['audit','--employee','specialist','--json'],down);
+      assert.equal(outage.status,0,outage.stdout);assert.match(outage.stderr,/keeping the last derived workspaces/u);
+      const settled=tree(d.home);assert.equal(d.json(d.run(['onboard','--employee','specialist','--json'],down)).changed,false);assert.deepEqual(tree(d.home),settled,'an outage changes nothing on the desk');
+      pass('domains derive workspaces and recall banks from registry edges; hand-written entries win and an outage keeps the last derivation');
+      publish(['player','long-id','third','lost']);
+      const linked=d.run(['audit','--employee','specialist','--json'],up);assert.notEqual(linked.status,0);assert.match(linked.stdout,/Profile projection differs: SOUL\.md/u);
+      const relinked=d.run(['onboard','--employee','specialist','--json'],up);assert.equal(JSON.parse(relinked.stdout).changed,true);
+      assert.match(relinked.stderr,/domain "music" links project "lost", which the registry cannot place on disk; skipped/u);
+      assert.deepEqual(recall(),['infra','short','third']);assert.ok(soul().includes('- /repos/third (project bank: third)'));
+      pass('a project linked to the domain reaches its specialist on the next onboard, with agent.yaml untouched');
+      publish(['player',...Array.from({length:14},(_,i)=>`extra-${i}`)]);
+      const full=d.run(['onboard','--employee','specialist','--json'],up),many=JSON.parse(full.stdout).projection.domains.workspaces;
+      assert.equal(many.length,11,'12 workspaces with the hand-written one');assert.equal(recall().length,7);assert.equal(many.filter(w=>w.bank).length,6);
+      assert.match(full.stderr,/only 12 workspaces fit; left out: \/repos\/extra-10, \/repos\/extra-11, \/repos\/extra-12, \/repos\/extra-13/u);assert.match(full.stderr,/listed without their memory bank: extra-6, /u);
+      pass('the derived set stops at 12 workspaces and 7 recall banks, and says what it left out');
+      d.contract.domains=['other','ghost'];d.save();
+      const wrong=d.run(['onboard','--definition',d.definition,'--json'],up);assert.equal(wrong.status,0,wrong.stderr);
+      assert.match(wrong.stderr,/domain "other" names "someone-else" as its specialist, not "specialist"; nothing derived/u);assert.match(wrong.stderr,/domain "ghost" is not in the project registry/u);
+      assert.deepEqual(recall(),['infra']);assert.doesNotMatch(soul(),/\/repos\/other/u);
+      pass('a domain that names someone else, or does not exist, warns and adds nothing');
+      d.contract.domains=['Not A Domain'];d.save();
+      const malformed=d.run(['onboard','--definition',d.definition,'--json'],up);assert.notEqual(malformed.status,0);assert.match(malformed.stdout+malformed.stderr,/domains\.0/u);
+      pass('a malformed domain id is refused');
+    }finally{server.kill();}
+  }
   // Recall banks are checked against the live bank list, case-preservingly; a dead bank is loud, never silent.
   {
     const live=await fixture('bank-warnings');

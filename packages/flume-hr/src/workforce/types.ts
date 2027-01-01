@@ -45,6 +45,8 @@ export interface NamedAgentContract {
   memory: AgentMemoryBinding;
   /** Working roots the agent operates in (SOUL map + project recall banks). The desk is implicit. */
   workspaces?: AgentWorkspace[];
+  /** Registered domains this specialist runs; each one's home and linked projects join its workspaces (./domains.ts). */
+  domains?: string[];
   /** Optional placement in an existing org department. */
   department?: string;
   reports_to?: string;

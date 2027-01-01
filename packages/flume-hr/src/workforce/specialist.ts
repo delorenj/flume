@@ -20,6 +20,7 @@ import { validateNamedAgent } from "./validator";
 import { specialistPolicyRequest, specialistSchedulingRequest } from "./scheduling";
 import { provisionMemberCredential } from "../hire/MemberGatewayCredential";
 import { announceBankWarnings, checkRecallBanks, type RecallBankCheck } from "./recall-banks";
+import { deriveDomains } from "./domains";
 
 const EMPLOYMENT = "portable-specialist";
 const MARKER = ".flume-specialist.json";
@@ -66,6 +67,10 @@ function environment(options: PolicyContext = {}) {
   const selection: SelectionContext = { home, hermesRoot, skillexRoot: process.env.PJ_SKILLS_REGISTRY_ROOT || join(home, "code/skillex"), stateHome: process.env.XDG_STATE_HOME || join(home, ".local/state") };
   return { home, hermesRoot, registryPath, fleetBin, selection };
 }
+function deskMarker(desk: string) {
+  const path = join(desk, MARKER);
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+}
 async function prepare(definitionPath: string, expectedEmployee?: string, options: PolicyContext = {}, checkPlacement = true) {
   const p = environment(options);
   const source = resolve(definitionPath);
@@ -97,7 +102,10 @@ async function prepare(definitionPath: string, expectedEmployee?: string, option
     const problems = placementProblems(definition.id, definition, placement, false);
     if (problems.length) throw new Error(problems.join("; "));
   }
-  return { ...p, definition, bytes, source, desk, profile, plan, identity, placement };
+  // Derived on every read, never written into agent.yaml; the desk marker keeps the last answer for a registry outage.
+  const domains = deriveDomains(definition, p.home, deskMarker(desk)?.domains);
+  if (domains) announceBankWarnings(definition.id, domains.warnings);
+  return { ...p, definition, bytes, source, desk, profile, plan, identity, placement, domains };
 }
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 function projection(p: Prepared, check: boolean, guardObserver = true) {
@@ -105,7 +113,8 @@ function projection(p: Prepared, check: boolean, guardObserver = true) {
   const adapter = join(root, "templates/hermes-agent/scripts/hermes-specialist-profile.py");
   const command = [join(root, "scripts/specialist-observer-render.py"), "--renderer", adapter, ...(guardObserver ? [] : ["--no-observer-guard"])];
   const run = spawnSync("python3", [...command, ...(check ? ["--check"] : [])], {
-    input: JSON.stringify({ ...specialistPolicyRequest(p.definition, resolveFlumeRoot()), definition: join(p.desk, "agent.yaml") }), encoding: "utf8", timeout: 35_000,
+    input: JSON.stringify({ ...specialistPolicyRequest(p.definition, resolveFlumeRoot()), definition: join(p.desk, "agent.yaml"),
+      ...(p.domains ? { workspaces: [...(p.definition.workspaces ?? []), ...p.domains.workspaces] } : {}) }), encoding: "utf8", timeout: 35_000,
     env: { ...process.env, HERMES_FLEET_HOME: p.hermesRoot, PYTHONDONTWRITEBYTECODE: "1" },
   });
   if (run.error || run.status !== 0) throw new Error(run.error?.message || run.stderr.trim() || "Specialist profile projection failed");
@@ -118,7 +127,7 @@ function projection(p: Prepared, check: boolean, guardObserver = true) {
   // recalls nothing, so say so on every hire, onboard, audit and launch rather than at the first missing memory.
   const banks: RecallBankCheck = checkRecallBanks(p.definition.id, [...result.recall_banks, ...(result.recall_additional_banks ?? [])]);
   announceBankWarnings(p.definition.id, [...banks.warnings, ...(result.workspace_warnings ?? [])]);
-  return { ...result, bank_check: banks };
+  return { ...result, bank_check: banks, domains: p.domains };
 }
 function observer(p: Prepared, check: boolean, currentConfig = false): { changed: string[] } {
   const root = resolveFlumeRoot();
@@ -138,8 +147,7 @@ function row(p: Prepared) {
 function ownership(p: Prepared, hire: boolean) {
   const rows = registry(p.registryPath);
   const existing = rows[p.definition.id];
-  const markerPath = join(p.desk, MARKER);
-  const marker = existsSync(markerPath) ? JSON.parse(readFileSync(markerPath, "utf8")) : undefined;
+  const marker = deskMarker(p.desk);
   if (hire) {
     if (stat(p.desk) || stat(p.profile) || existing || Object.values(rows).some((r: any) => r?.identity === p.definition.id || r?.profile_name === p.definition.id)) throw new Error(`Occupied employee identity: ${p.definition.id}`);
     return;
@@ -232,9 +240,10 @@ async function runSpecialist(definitionPath: string, onboard = false, options: S
       mkdirSync(p.desk, { recursive: true });
       started = true;
       const markerPath = join(p.desk, MARKER);
-      const oldMarker = existsSync(markerPath) ? JSON.parse(readFileSync(markerPath, "utf8")) : {};
+      const oldMarker = deskMarker(p.desk) ?? {};
       const desiredSkills = Object.fromEntries(p.plan.skills.map(s => [s.name, s.path]));
-      const marker = { id: p.definition.id, definition: join(p.desk, "agent.yaml"), skills: desiredSkills, status: "pending" };
+      const marker = { id: p.definition.id, definition: join(p.desk, "agent.yaml"), skills: desiredSkills,
+        ...(p.domains && p.domains.source !== "none" ? { domains: { domains: p.domains.domains, workspaces: p.domains.workspaces } } : {}), status: "pending" };
       // A reservation makes interrupted projection explicitly recoverable through onboard.
       const deskPreview = await provisionDesk(p.definition, { home: p.home, resolvedSkills: p.plan.skills, dryRun: true, quiet: true });
       const changedDefinition = !existsSync(join(p.desk, "agent.yaml")) || readFileSync(join(p.desk, "agent.yaml"), "utf8") !== p.bytes;

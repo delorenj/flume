@@ -981,7 +981,12 @@ the repo, board and project memory stay with the post. The first one is
   charter). `agent.yaml` `workspaces: [{path, bank?, note?}]` declares working
   roots: the SOUL's "Where your work lives" lists them (and the desk) as absolute
   paths because an interactive session starts in `$HOME`; `~/` expands on the
-  rendering host. Bank ids are case-sensitive (`33GOD`, `HeyMa`, `DeLoDocs`);
+  rendering host. `domains: [<domain id>]` adds the home and linked projects of every
+  registered domain the specialist runs (`pj domain show <id>`) after the
+  hand-written entries, each with its repo's bank, up to 12 workspaces and 7 recall
+  banks. They are read from the project registry on every onboard and launch and never
+  written into `agent.yaml`, so `pj domain link` is the only edit a new project needs;
+  a domain that names another specialist warns and adds nothing. Bank ids are case-sensitive (`33GOD`, `HeyMa`, `DeLoDocs`);
   hire, onboard, audit and launch compare every recall and workspace bank to the
   live bank list and print `flume: WARNING <id>: recall bank "x" does not exist`
   (with a did-you-mean) instead of rendering a dead bank silently. Tests inject
