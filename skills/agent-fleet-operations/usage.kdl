@@ -364,7 +364,7 @@ cmd routing subcommand_required=#true help="The routing claims of the Hermes reg
 		flag --host help="Listen host (default: 127.0.0.1)" {
 			arg <HOST>
 		}
-		flag --port help="Listen port (default: 8788)" {
+		flag --port help="Listen port (default: 8797)" {
 			arg <PORT>
 		}
 	}

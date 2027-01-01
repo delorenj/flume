@@ -46,7 +46,7 @@ import { employeeManifest, formatManifestMarkdown, formatManifestResult, project
 import { effectiveRecall, readRecency, touchProject } from "./workforce/recency";
 import { channelList, channelOffline, channelOnline, channelVerify, formatChannelList, formatChannelResult, formatChannelVerify, channelRegistryPath } from "./workforce/channel";
 import { accessConfigPath, accessRuntime, execWithGithubToken, githubInspect, loadAccessConfig, printableResult, requestAccess, requestMail, startAccessServer } from "./workforce/access";
-import { readHermesRouting, ROUTING_TOKENS_ENV, routingTokenDigests, startRoutingServer } from "./workforce/routing-projection";
+import { readHermesRouting, ROUTING_PORT, ROUTING_TOKENS_ENV, routingTokenDigests, startRoutingServer } from "./workforce/routing-projection";
 import { githubApiBase, githubEvidence } from "./workforce/github";
 import { formatCommentResult, postComment, verifyComments } from "./workforce/comment";
 import { formatPlaneCommentResult, verifyPlaneComments } from "./workforce/plane";
@@ -695,7 +695,7 @@ routingCmd
   .description(`Serve the projection at GET /v1/hermes-routing to callers whose bearer token matches ${ROUTING_TOKENS_ENV} (one or two SHA-256 digests, never the token)`)
   .option("--registry <path>", "Registry file (default: as for show)")
   .option("--host <host>", "Listen host (default: 127.0.0.1)")
-  .option("--port <port>", "Listen port (default: 8788)", (value: string) => Number(value))
+  .option("--port <port>", `Listen port (default: ${ROUTING_PORT})`, (value: string) => Number(value))
   .action(async (options) => {
     try {
       const digests = routingTokenDigests(process.env[ROUTING_TOKENS_ENV]);

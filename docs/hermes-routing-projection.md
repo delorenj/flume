@@ -11,7 +11,7 @@ once it runs in a container, INFR-185) gets the routing claims alone:
 
 ```bash
 flume routing show                 # print this host's projection, read-only
-FLUME_ROUTING_TOKEN_SHA256=<digest> flume routing serve   # GET http://127.0.0.1:8788/v1/hermes-routing
+FLUME_ROUTING_TOKEN_SHA256=<digest> flume routing serve   # GET http://127.0.0.1:8797/v1/hermes-routing
 ```
 
 Nothing runs this service today. Starting it, giving a container a way to reach it and issuing its

@@ -19,6 +19,7 @@ import { hermesRoutingProblems } from "./validator";
 
 export const ROUTING_CONTRACT = "flume.hermes-routing.v1";
 export const ROUTING_PATH = "/v1/hermes-routing";
+export const ROUTING_PORT = 8797;
 /** The SHA-256 digests (hex) of the one or two tokens that may read: two only while a token is being replaced. */
 export const ROUTING_TOKENS_ENV = "FLUME_ROUTING_TOKEN_SHA256";
 /** A shorter token is refused even when its digest is configured, so a guessable one can never be put into service. */
@@ -175,7 +176,7 @@ export async function startRoutingServer(options: { registry: string; digests: r
     }
   });
   const host = options.host ?? "127.0.0.1";
-  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(options.port ?? 8788, host, resolve); });
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(options.port ?? ROUTING_PORT, host, resolve); });
   const address = server.address();
   return { server, url: `http://${host.includes(":") ? `[${host}]` : host}:${typeof address === "object" && address ? address.port : options.port}${ROUTING_PATH}` };
 }
