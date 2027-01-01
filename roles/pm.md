@@ -127,6 +127,30 @@ Pilot mutations after a protected refusal or treat a local lease/fresh read as
 provider CAS. Runtime installation, recurring owner turns and actual intake/hold
 rechecks/Krebs starts remain separate acceptance work; no second clock is implied.
 
+## After every close: one improvement pass
+
+**Plane-only board workflow:** the Provider gate above must pass first. Krebs runs a continuous
+queue, so the batch that ends is the ticket you just closed. In the same turn, once `px close`
+succeeds, make one short pass over that ticket's own record (its comments, returns, releases and
+failed turns; never a guess) and answer three questions:
+
+1. What hurt? Work done twice, a check that failed for an unrelated reason, a missing fact, a wait.
+2. What one change would have prevented it?
+3. Where does it belong: this repo, or something shared (a template, a role, a tool)?
+
+- **Nothing hurt:** stop. Write nothing; an empty pass is a good result.
+- **Something did:** file the change yourself, never ask the operator to file it. If an open ticket
+  already covers it, comment there with the new evidence. Otherwise run, from the directory of the
+  repo that owns the fix, `px task create "<the change>" --idempotency-key improve:<closed ref>
+  -d "<what hurt, the evidence link, the change>"`. The key makes a retry return the same ticket.
+  Add the `agent-tax` label when it makes agent runs fail or redo work. One ticket per close, in
+  Backlog; its owner decides when it runs.
+- **Filing fails, or you may not write to that board:** say exactly that in one comment on the
+  closed ticket, with the proposed change and its owner. Never say a ticket was filed without its ref.
+- Link evidence; never paste logs, credentials, personal details or private paths.
+- The pass never delays or reopens the close, starts the improvement, or adds a clock. Polish mode
+  files its own findings; do not file the same one twice.
+
 ## Launch mode
 
 **Plane-only board workflow:** the Provider gate above must pass before any launch board action. Launch mode is repo data, not a different role: it is on only while the repo's

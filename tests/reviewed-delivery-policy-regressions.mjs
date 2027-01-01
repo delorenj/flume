@@ -90,6 +90,26 @@ try {
       assert.throws(() => specialistPolicyRequest({ ...definition, charter }, root), /must not author/);
     }
   });
+  check("PJAN-21/23: a PM ends every close with one improvement pass that files its own ticket", () => {
+    const title = "## After every close: one improvement pass";
+    const verify = text => {
+      assert.equal(text.split(title).length - 1, 1);
+      const section = flat(text.slice(text.indexOf(title), text.indexOf("## Launch mode")));
+      for (const requirement of [
+        /once `px close` succeeds, make one short pass over that ticket's own record/,
+        /1\. What hurt\?.*2\. What one change would have prevented it\?.*3\. Where does it belong: this repo, or something shared/,
+        /\*\*Nothing hurt:\*\* stop\. Write nothing/,
+        /file the change yourself, never ask the operator to file it/,
+        /`px task create "<the change>" --idempotency-key improve:<closed ref> -d /,
+        /Never say a ticket was filed without its ref/,
+        /never paste logs, credentials, personal details or private paths/,
+        /never delays or reopens the close, starts the improvement, or adds a clock/,
+      ]) assert.match(section, requirement);
+    };
+    for (const named of [false, true]) verify(outputs.get(`pm-${named}`));
+    for (const role of active.filter(name => name !== "pm")) assert.equal(outputs.get(`${role}-false`).includes(title), false, `${role} closes no tickets`);
+    assert.throws(() => verify(outputs.get("pm-false").replace("never ask the operator to file it", "ask the operator to file it")), assert.AssertionError);
+  });
   check("PM proportionate verification parses and composes without waiving evidence or authority", () => {
     const front = YAML.parse(readFileSync(join(root, "roles/pm.md"), "utf8").split(/^---$/mu)[1]);
     const directive = front.prime_directives.find(line => line.includes("**Proportionate verification, honest handback**"));
