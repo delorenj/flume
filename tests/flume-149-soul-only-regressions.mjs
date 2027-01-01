@@ -88,6 +88,19 @@ try {
       assert.equal(report.results[0].status,'blocked',kind);assert.deepEqual(report.changedFiles,[],kind);assert.deepEqual(snapshot(s.dir),before,kind);
     }
   }
+  // FLUME-152: a declaration that does not say whether anyone was hired is settled by the fleet registry.
+  for(const state of [undefined,'linked','planned','deferred','skipped']) for(const row of ['provisioned','elsewhere','unfinished','retired','none']) {
+    const s=fixture(`registry-${state}-${row}`), path=join(s.repo,'.project.json'), project=JSON.parse(fs.readFileSync(path,'utf8'));
+    if(state===undefined) delete project.agents['demo-pm'].provisioning_state; else project.agents['demo-pm'].provisioning_state=state;
+    put(path,JSON.stringify(project));
+    const entry={role:'pm',role_dir:row==='elsewhere'?join(s.dir,'another/agents/hermes/pm'):s.role,...(row==='unfinished'?{}:{provisioned_at:'2026-08-26T19:47:13Z'}),...(row==='retired'?{bloodbank:{enabled:false}}:{})};
+    put(join(s.home,'.hermes/agents-registry.yaml'),YAML.stringify({agents:row==='none'?{}:{'demo-pm':entry}}));
+    const label=`${state}/${row}`, before=snapshot(s.dir), result=s.command('--dry-run'), works=row==='provisioned'&&(state===undefined||state==='linked');
+    assert.equal(result.results[0].status,works?'applied':'blocked',`${label}: ${JSON.stringify(result)}`);
+    assert.deepEqual(snapshot(s.dir),before,label);
+    if(!works&&(state===undefined||state==='linked')) assert.match(result.results[0].details.join('\n'),/fleet registry/,label);
+    if(works) {assert.equal(s.command().exit,0,label);assert.deepEqual(JSON.parse(fs.readFileSync(path,'utf8')),project,`${label}: the declaration is not rewritten`);}
+  }
   const duplicate=fixture('no-manifest-duplicate');fs.unlinkSync(join(duplicate.repo,'.project.json'));
   const duplicateRole=join(duplicate.repo,'agents/hermes/other');
   put(join(duplicateRole,'role.yaml'),fs.readFileSync(join(duplicate.role,'role.yaml')));

@@ -1573,6 +1573,28 @@ function managedHermesScaffoldRoles(ctx: Context): { roles: RoleMeta[]; blockers
 }
 
 
+/**
+ * Why this project declaration does not prove an employee works here, or null when it does.
+ *
+ * Older declarations carry no `provisioning_state` (pjangler reads that as provisioned), and re-binding a desk's board
+ * rewrites it to `linked`. Neither says whether anyone was hired, so the fleet registry decides: it gets its row at the
+ * end of provisioning. Every other state is an answer, and is taken at its word.
+ */
+function provisioningRefusal(ctx: Context, id: string, entry: Record<string, unknown>): string | null {
+  const state = entry.provisioning_state;
+  if (state === "provisioned") return null;
+  if (state !== undefined && state !== "linked") return "provisioning_state must be provisioned";
+  const said = state === undefined ? "the declaration has no provisioning_state" : "the declaration only says its board is linked";
+  const row = (readRegistry(registryPath(ctx.homeDir)) ?? {})[id] as Record<string, unknown> | undefined;
+  if (!row) return `${said} and the fleet registry has no row for this employee`;
+  if (isRetiredRow(row)) return `${said} and the fleet registry says this employee is retired`;
+  const claimed = typeof row.role_dir === "string" && typeof entry.role_dir === "string"
+    && resolve(row.role_dir) === resolve(ctx.repoRoot, entry.role_dir);
+  if (!claimed) return `${said} and the fleet registry does not place this employee at ${String(entry.role_dir)}`;
+  if (!row.provisioned_at) return `${said} and the fleet registry never recorded that provisioning finished (provisioned_at)`;
+  return null;
+}
+
 function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleResult {
   const policy = process.env[SCAFFOLD_SOUL_POLICY_ENV];
   const details = [policy ? `soul-only policy ${policy}: full scaffold parity not assessed` : "soul-only: full scaffold parity was not checked or changed"];
@@ -1604,7 +1626,8 @@ function soulOnlyMigration(ctx: Context, finding: AuditFinding): MigrationRuleRe
       for (const [id, value] of selected) {
         if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${id}: invalid project declaration`);
         const entry = value as Record<string, unknown>;
-        if (entry.provisioning_state !== "provisioned") throw new Error(`${id}: provisioning_state must be provisioned`);
+        const refusal = provisioningRefusal(ctx, id, entry);
+        if (refusal) throw new Error(`${id}: ${refusal}`);
         if (typeof entry.role_dir !== "string" || !entry.role_dir || typeof entry.role !== "string" || !entry.role) throw new Error(`${id}: role and role_dir required`);
         const dir = resolve(ctx.repoRoot, entry.role_dir);
         if (dirs.has(dir)) throw new Error(`${id}: role_dir is claimed by multiple employees`);
