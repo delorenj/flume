@@ -354,6 +354,28 @@ try {
     pass("an unhired desk cannot claim a handle reserved by a definition-less registry post id");
   }
   {
+    // `hire --definition` takes a file, and one left at the workforce root once broke this command for everyone (FLUME-66).
+    const f = fixture("stray-definition-file");
+    f.named("healthy-pm", "hana");
+    const desk = join(f.home, ".agents/workforce/ada");
+    mkdirSync(desk, { recursive: true });
+    const agent = YAML.stringify({ schema_version: 1, id: "ada", display_name: "Ada", role: "ops", charter: { purpose: "p" }, skills: { set: "x" }, memory: { write_bank: "agent-ada" } });
+    writeFileSync(join(desk, "agent.yaml"), agent);
+    writeFileSync(join(f.home, ".agents/workforce/stray.yaml"), agent);
+    symlinkSync(join(f.dir, "gone"), join(f.home, ".agents/workforce/dangling"));
+    assert.equal(f.json(f.run(["identity", "enroll", "healthy-pm", "--json"])).ok, true);
+    assert.equal(f.json(f.run(["identity", "show", "ada", "--json"])).ok, true);
+    // A registry row whose definition path runs through a file is a named blocker, never a raw ENOTDIR.
+    const doc = YAML.parseDocument(readFileSync(f.registry, "utf8"));
+    doc.setIn(["agents", "lost-pm"], { role_dir: join(f.home, ".agents/workforce/stray.yaml"), profile_name: "lost-pm", identity: "lost-pm" });
+    writeFileSync(f.registry, String(doc));
+    const r = f.run(["identity", "enroll", "lost-pm", "--json"]);
+    assert.notEqual(r.status, 0);
+    assert.doesNotMatch(r.stdout + r.stderr, /ENOTDIR/u);
+    assert.ok(JSON.parse(r.stdout).blockers.some((b) => b.code === "invalid-definition" && JSON.stringify(b).includes("stray.yaml")), r.stdout);
+    pass("a definition file at the workforce root never breaks the census");
+  }
+  {
     const f = fixture("status-missing-definition");
     f.post("gone-pm"); // registry row and role dir, but role.yaml was never written
     blocked(f, ["status", "gone-pm", "suspended"], "invalid-definition");

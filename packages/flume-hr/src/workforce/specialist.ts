@@ -12,6 +12,7 @@ import { copierFleetPaths, updateRegistryDocumentUnlocked } from "../hire/Preser
 import { provisionDesk, renderDeskContract, resolveDeskPath } from "./desk";
 import { readRoleIdentity } from "./identity";
 import { employeeAccessEnv, employeeChildEnv } from "./launcher";
+import { resultFileFor, runMeteredChat } from "./token-report";
 import { withRegistryLock } from "./role";
 import { placementProblems, placementDrift, projectPlacement, resolvedSuperior } from "./placement";
 import { applyRoleSelection, auditRoleSelection, planRoleSelection, previewRoleSelection, type SelectionContext } from "./selection";
@@ -416,6 +417,11 @@ export async function launchSpecialist(employee: string, args: string[], cwd = p
   const access = await employeeAccessEnv(employee, "hermes");
   // The shared scrub drops the vault token, foreign Access/run secrets and explicit-provider fallback keys; only this employee's access is added back.
   const env = employeeChildEnv(process.env, { ...access.env, HERMES_HOME: audited.profile, AUTOMATICAI_GATEWAY_KEY: gateway.stdout.trim() });
+  const resultFile = resultFileFor(args, process.env);
+  if (resultFile) {
+    return runMeteredChat(runtime, employee, args, resultFile, { cwd: resolve(cwd), env })
+      .catch(() => { throw new Error("Deployment dependency: Hermes CLI runtime unavailable"); });
+  }
   return new Promise<number>((resolveExit, reject) => {
     const child = spawn(runtime, ["--profile", employee, ...args], { cwd: resolve(cwd), env, stdio: "inherit" });
     child.once("error", () => reject(new Error("Deployment dependency: Hermes CLI runtime unavailable")));

@@ -12,7 +12,7 @@
 // revokes nothing at any provider; `flume identity suspend|retire` (lifecycle.ts,
 // FLUME-53) is what closes or reports provider access, and every status answer
 // says so.
-import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -60,7 +60,7 @@ export interface IdentityCensus { home: string; registryPath: string; postIds: s
 export interface IdentityOptions { apply?: boolean; handle?: string; /** enroll: an unnamed post enrolls as itself (handle = its post id). Operator decision 2026-11-19: "post name is the identity". */ asPost?: boolean; /** adopt-actor plane: the boards to verify; every one must pass. */ boards?: string[] }
 
 function stat(path: string) {
-  try { return lstatSync(path); } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+  try { return lstatSync(path); } catch (error) { if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return undefined; throw error; }
 }
 
 function environment() {
@@ -142,7 +142,10 @@ export function identityCensus(): IdentityCensus {
   const workforce = join(home, ".agents", "workforce");
   if (stat(workforce)?.isDirectory()) {
     for (const name of readdirSync(workforce).sort()) {
-      const key = resolve(join(workforce, name, "agent.yaml"));
+      // A definition FILE may sit here too (`hire --definition` takes one); only a directory is a desk (FLUME-66).
+      const desk = join(workforce, name);
+      if (!existsSync(desk) || !statSync(desk).isDirectory()) continue;
+      const key = resolve(join(desk, "agent.yaml"));
       if (!found.has(key) && stat(key)) found.set(key, { kind: "specialist", posts: [], profile: name });
     }
   }
