@@ -1,40 +1,47 @@
 # Employee runtime backups (PJAN-14)
 
 Flume owns coverage; Candybar owns **when**; forever-ago owns archive creation,
-checksums and retention. There is no per-employee schedule, timer, daemon or Git
-checkpoint. The manifest ships **disabled**. This document is not evidence of
-registration, activation or a successful scheduled backup.
+checksums and retention. The intended design has no per-employee schedule, timer,
+daemon or Git checkpoint; the manifest ships **disabled**. The partial candidate
+improves restore containment but publication and cleanup are not fully fenced
+against concurrent namespace mutation. This document is not evidence of
+registration, activation, a successful scheduled backup, or a safe restore.
 
 ## Safety hold — unsafe, not landable
 
 **PJAN-14 partial checkpoint:** inventory now records active post `state.db`
 identity and staging rejects an omitted or replaced store before archive creation
-or retention. Restore uses pinned descriptor-relative extraction and cleanup,
-with no-replace publication and deterministic replacement fixtures. Both changes
-await independent review and do not prove SQLite source connection identity.
-The SQLite boundary below remains unresolved; this checkpoint must not be used,
-merged, registered or enabled for live state. The previous observed failures are
-retained as evidence, not claims that every boundary is unchanged.
+or retention. Restore improves containment with pinned descriptor-relative
+extraction and no-replace publication, but its publication and cleanup are **not
+fully fenced against concurrent namespace mutation**. The independent review of
+`6bf1dbc53040f347ea18a8c67353175890cb05f7` is **HOLD**: checks of the pinned parent
+and staging entry precede separate rename/removal operations. SQLite source
+connection and sidecar namespace consistency are also unresolved. Do not merge,
+register, enable, or use this candidate on live state. See the durable
+[PJAN-14 checkpoint](../_bmad-output/implementation-artifacts/issue-evidence/PJAN-14-checkpoint.md).
+Historical observations below describe the older implementation, not proof of
+current behavior or proof that these remaining boundaries are safe.
 
 The implementation at `84996fb526d2c6cc620b3292cf318ae6cb7597ae` is **not safe to
-merge, register, enable, or use on live state**. Three P1 races remain reproducible
-with real subprocesses, syscall delays and forever-ago 0.3.0. The subsequent
-safety handoff changes documentation only; it does not fix or disable the runner.
-The contract and commands below describe the intended design, not an approved
-recovery procedure for this revision.
+merge, register, enable, or use on live state**. Three P1 races were reproduced
+with real subprocesses, syscall delays and forever-ago 0.3.0 on that older revision.
+The subsequent safety handoff changes documentation only; it does not fix or disable
+that runner. The contract and commands below describe the intended design, not an
+approved recovery procedure for the current candidate.
 
-| Unresolved boundary | Observed result on both interpreters | Required gate |
+| Historical boundary on `84996fb` | Historical observation | Remaining requirement for current candidate |
 |---|---|---|
 | SQLite ABA (`scripts/hermes-runtime-backup.py:220–249`) | After the initial safe open, SQLite opened a substituted synthetic outside inode. Restoring the original pathname before `connect()` returned defeated every pathname check. Backup and restore both exited 0 and recovered the outside marker. | Prove the actual SQLite-held database identity matches the pinned source inode, with correct WAL/journal locking and consistency; pathname checks are insufficient. |
-| Restore parent replacement (`:604–609`) | Replacing the validated 0700 parent with a symlink into a synthetic active runtime caused four payload `O_CREAT` writes there before restore exited 1. | Pin the parent and use no-follow descriptor-relative extraction/publication, or independently trusted staging and safe descriptor-relative publication. No payload write may follow the replaced parent. |
+| Restore parent replacement (`:604–609`) | Replacing the validated 0700 parent with a symlink into a synthetic active runtime caused four payload `O_CREAT` writes there before restore exited 1. | Prove an enforceable fence across parent placement, staging source identity, publication and cleanup. Descriptor pinning and `RENAME_NOREPLACE` improve isolation but do not by themselves fence the final operations. |
 | Required store disappears (`:150–157`, `:287–348`) | Moving active profile/state.db out after inventory but before profile listing produced exit-0 backup, last-success and exit-0 restore without the required database. | Carry required employee/path/inode coverage from inventory through staging and manifest verification; reject missing/replaced stores before archive publication or retention. |
 
-Replayed with `/usr/bin/python3` 3.13.7 / SQLite 3.46.1 and developer Python 3.14.9 /
+Historical replay used `/usr/bin/python3` 3.13.7 / SQLite 3.46.1 and developer Python 3.14.9 /
 SQLite 3.53.1. All fixtures and traces stayed under the active profile's scratch
 directory; fixture payloads were removed. No live payload, registry, schedule or
-service was changed. The 22 committed recovery tests pass on each interpreter,
-the three provisioning cases pass, and typecheck/build pass. Those passing gates
-do **not** cover these three adversarial races; quality remains **FAIL**. No
+service was changed. The then-committed 22 recovery tests passed on each interpreter,
+the three provisioning cases passed, and typecheck/build passed. Those gates did
+**not** cover the three adversarial races; quality was **FAIL**. Current-candidate
+checks and the independent **HOLD** are recorded in the checkpoint. No
 full-suite-green or independent final-review claim is made.
 
 ### SQLite implementation blocker
