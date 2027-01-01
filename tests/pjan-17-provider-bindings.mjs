@@ -124,7 +124,7 @@ process.exit(step.status===0?42:98);
         assert.equal(ctx.local, undefined); assert.equal(ctx.skipPlane, undefined);
         const result = await new HireRecipe().init(ctx, {});
         assert.equal(result.ok, false, "fixture stops only after real board phase");
-        assert.deepEqual(result.phases.map(phase => phase.id), ["PromptForAgentConfig", "ValidateHermesOptions", "EnsureTemplateConfig", "RunCopierTemplate"]);
+        assert.deepEqual(result.phases.map(phase => phase.id), ["PromptForAgentConfig", "ValidateHermesOptions", "EnsureTemplateConfig", "RunCopierTemplate", "hire.rollback"]);
         assert.match(result.errors.join("\n"), /42/, JSON.stringify(result));
         const step = JSON.parse(readFileSync(process.env.PJAN17_STEP, "utf8"));
         assert.equal(step.status, 0, JSON.stringify(step));
@@ -137,6 +137,10 @@ process.exit(step.status===0?42:98);
           assert.deepEqual(after, binding, `${provider}: canonical skipped binding retained`);
           // Also enforce the negative grant for direct render and deferred callers.
           const direct = { ...ctx, dryRun: true, roleDir: undefined, skipPlane: false };
+          // The failed hire was undone, so occupy the role directory on purpose.
+          const occupied = join(dir, "agents/hermes/pm");
+          assert.equal(existsSync(occupied), false, "the failed hire left no role directory");
+          mkdirSync(occupied, { recursive: true }); writeFileSync(join(occupied, "role.yaml"), "role: pm\n");
           assert.equal((await new RunCopierTemplate(direct).invoke()).success, false, "occupied render fails safely");
           assert.equal(direct.skipPlane, true);
           const deferred = await new ApplyDeferredExternalEffects({ ...ctx, skipPlane: false,
