@@ -788,7 +788,8 @@ try {
   check("an older verbatim script is stale-content, with both blob-id prefixes", () => {
     const data = status(cliAt(mainRoot, STATUS_ARGS));
     const scripts = groupOf(agentNamed(data, "stale-pm"), "scaffold.scripts");
-    assert.equal(scripts.state, "fail");
+    assert.equal(scripts.state, "warn", "bytes the template shipped before are behind it, not damaged");
+    assert.match(scripts.summary, /1 asset\(s\) in \.scripts\/ behind the template/u);
     assert.deepEqual(itemsOf(scripts), [{
       path: ".scripts/_lib.sh", kind: "stale-content",
       desired: blobPrefix(LIB_SH(3)), observed: blobPrefix(LIB_SH(1)),
@@ -959,7 +960,7 @@ try {
     });
     assert.deepEqual(data.scaffold.agents, {
       total_registered: SLUGS.length, selected: SLUGS.length, applicable: SLUGS.length,
-      passing: 4, drifted: 9, incomplete: 1, exception_authorized: 0, unobserved: 0,
+      passing: 4, behind: 2, drifted: 7, incomplete: 1, not_applicable: 0, exception_authorized: 0, unobserved: 0,
     });
     assert.deepEqual(data.scaffold.rule_agreement, { compared: 0, agree: 0, disagree: 0, not_compared: SLUGS.length }, "without --live nothing is compared against the rule");
     const source = data.host.find((finding) => finding.rule_id === "scaffold.source");
@@ -1124,22 +1125,22 @@ try {
   check("an agent_exceptions entry makes a drifted agent an exception and leaves health.healthy alone", () => {
     const ruled = policyContract((document) => {
       document.health_policy.agent_exceptions = [
-        { domain: "template_scaffold", agent_id: "stale-pm", reason: "this role pins the older library on purpose", owner: "suite" },
+        { domain: "template_scaffold", agent_id: "edited-pm", reason: "this role runs its own launcher on purpose", owner: "suite" },
       ];
     });
     const root = makePackageRoot("pkg-exception", YAML.stringify(ruled, { lineWidth: 0 }));
     const before = status(cliAt(mainRoot, STATUS_ARGS));
     const after = status(cliAt(root, STATUS_ARGS));
-    const scripts = groupOf(agentNamed(after, "stale-pm"), "scaffold.scripts");
-    assert.equal(scripts.state, "fail", "the drift is still reported and still fail");
-    assert.deepEqual(scripts.justification, {
+    const launcher = groupOf(agentNamed(after, "edited-pm"), "scaffold.hermes");
+    assert.equal(launcher.state, "fail", "the drift is still reported and still fail");
+    assert.deepEqual(launcher.justification, {
       kind: "exception", policy: "health_policy.agent_exceptions[0]",
-      reason: "this role pins the older library on purpose", owner: null,
+      reason: "this role runs its own launcher on purpose", owner: null,
     });
-    assert.equal(scripts.applicability, "exception");
-    assert.equal(groupOf(agentNamed(after, "stale-pm"), "scaffold.hermes").justification, null, "a passing group carries no ruling");
-    assert.equal(agentNamed(before, "stale-pm").member_class, "unhealthy");
-    assert.equal(agentNamed(after, "stale-pm").member_class, "exception");
+    assert.equal(launcher.applicability, "exception");
+    assert.equal(groupOf(agentNamed(after, "edited-pm"), "scaffold.scripts").justification, null, "a passing group carries no ruling");
+    assert.equal(agentNamed(before, "edited-pm").member_class, "unhealthy");
+    assert.equal(agentNamed(after, "edited-pm").member_class, "exception");
     assert.equal(after.scaffold.agents.exception_authorized, before.scaffold.agents.exception_authorized + 1);
     assert.equal(after.scaffold.agents.drifted, before.scaffold.agents.drifted - 1);
     assert.equal(after.health.healthy, before.health.healthy, "a ruling never changes health.healthy");
@@ -1147,6 +1148,54 @@ try {
     assert.equal(after.health.members.exception, before.health.members.exception + 1);
     // Another agent's identical drift is untouched by a ruling on this one.
     assert.equal(groupOf(agentNamed(after, "missing-pm"), "scaffold.gitignore").justification, null);
+  });
+
+  // -- behind the template, or damaged -----------------------------------------
+
+  check("a script that never arrived is behind; one the repository removed is a failure; a fleet-wide version is behind; a portable specialist is not compared", () => {
+    const script = join(".scripts", "_lib.sh");
+    const swept = "#!/usr/bin/env bash\n# a version a fleet-wide change wrote onto every desk\n";
+    ROLE_DIRS.never = makeRepo("never", { drift: (dir, role) => { rmSync(join(role, script)); } }).roleDir;
+    ROLE_DIRS.removed = makeRepo("removed", { after: (dir, role) => {
+      rmSync(join(role, script));
+      gitOk(dir, ["commit", "--quiet", "-am", "drop the library"]);
+    } }).roleDir;
+    ROLE_DIRS.deleted = makeRepo("deleted", { after: (dir, role) => { rmSync(join(role, script)); } }).roleDir;
+    const sweptRepo = makeRepo("swept", { drift: (dir, role) => { writeFileSync(join(role, script), swept, "utf8"); } });
+    ROLE_DIRS.swept = sweptRepo.roleDir;
+    const blob = gitOk(sweptRepo.dir, ["hash-object", join(sweptRepo.roleDir, script)]);
+
+    const slugs = ["never", "removed", "deleted", "swept"];
+    const agents = writeAgentRegistry(join(temp, "behind-agents.yaml"), slugs, (rows) => {
+      const desk = join(scratchHome, ".agents", "workforce", "porter");
+      rows.porter = { identity: "porter", employment: "portable-specialist", desk_path: desk, definition_path: join(desk, "agent.yaml"), profile_name: "porter", display_name: "Porter" };
+    });
+    const projects = writeProjectRegistry(join(temp, "behind-projects.yaml"), slugs);
+    const args = [...STATUS_ARGS, "--agent-registry", agents, "--project-registry", projects];
+    const library = (data, slug) => {
+      const scripts = groupOf(agentNamed(data, `${slug}-pm`), "scaffold.scripts");
+      return [scripts.state, ...itemsOf(scripts).map((item) => `${item.kind} ${item.path} ${item.detail}`)];
+    };
+
+    const data = status(cliAt(mainRoot, args));
+    assert.deepEqual(library(data, "never"), ["warn", "missing .scripts/_lib.sh never-delivered"]);
+    assert.deepEqual(library(data, "removed"), ["fail", "missing .scripts/_lib.sh null"], "history says somebody took it out");
+    assert.deepEqual(library(data, "deleted"), ["fail", "missing .scripts/_lib.sh null"], "the index still holds it");
+    assert.equal(library(data, "swept")[0], "fail", "bytes nothing declares are an edit");
+
+    const porter = agentNamed(data, "porter").observations.filter((item) => item.domain === "template_scaffold" && item.source === "fleet-scaffold");
+    assert.deepEqual(porter.map((item) => [item.rule_id, item.state]), [["scaffold.portable-specialist", "skip"]]);
+    assert.equal(porter[0].justification?.kind, "allowed_skip", "the contract authorizes the skip");
+    assert.equal(agentNamed(data, "porter").scaffold, null);
+    assert.equal(data.scaffold.agents.not_applicable, 1);
+    assert.equal(data.scaffold.agents.unobserved, 0);
+
+    const root = makePackageRoot("pkg-rolled-out", YAML.stringify(policyContract((document) => {
+      document.scaffold_manifest.rolled_out = [{ path: ".scripts/_lib.sh", blob, reason: "a fleet-wide change" }];
+    }), { lineWidth: 0 }));
+    const listed = status(cliAt(root, args));
+    assert.deepEqual(library(listed, "swept"), ["warn", "stale-content .scripts/_lib.sh null"], "a declared fleet-wide version is an older version");
+    assert.equal(library(listed, "removed")[0], "fail");
   });
 
   // -- AC5: rule agreement under --live ---------------------------------------
@@ -1173,7 +1222,19 @@ try {
     // BOTH readings stand: the rule's pass and the observer's fail are both on the record.
     const agent = agentNamed(disagree, "stale-pm");
     assert.equal(agent.observations.find((item) => item.rule_id === "hermes.pm-scaffold").state, "pass");
-    assert.equal(groupOf(agent, "scaffold.scripts").state, "fail");
+    assert.equal(groupOf(agent, "scaffold.scripts").state, "warn");
+
+    // The rule has one word for every difference. Where the observer read the same file and found it only behind, the
+    // rule is a notice too; anything the observer never read, or found damaged, keeps the rule's fail.
+    const ruleFor = (agent, lines) => {
+      const shim = entry(`rule-${lines.length}-${agent}`, syntheticReport([{ ...SCAFFOLD_RULE_FAIL, details: lines }]));
+      return agentNamed(live(agent, shim), agent).observations.find((item) => item.rule_id === "hermes.pm-scaffold");
+    };
+    const behind = ruleFor("stale-pm", ["stale-pm: stale agents/hermes/pm/.scripts/_lib.sh"]);
+    assert.equal(behind.state, "warn");
+    assert.match(behind.summary, /only behind the template/u);
+    assert.equal(ruleFor("stale-pm", ["stale-pm: stale agents/hermes/pm/.scripts/_lib.sh", "stale-pm: git ignores agents/hermes/pm/runtime/memory.md"]).state, "fail", "a file the observer never read");
+    assert.equal(ruleFor("edited-pm", ["edited-pm: stale agents/hermes/pm/hermes"]).state, "fail", "a file the observer calls modified");
 
     const reverse = live("match-pm", failShim);
     assert.deepEqual(reverse.scaffold.rule_agreement, { compared: 1, agree: 0, disagree: 1, not_compared: 0 });
@@ -1204,7 +1265,7 @@ try {
     assert.ok(probes.every((probe) => !probe.target.includes("/repos/stale/")), "no other agent's role directory was read");
     assert.deepEqual(scoped.scaffold.agents, {
       total_registered: SLUGS.length, selected: 1, applicable: 1,
-      passing: 1, drifted: 0, incomplete: 0, exception_authorized: 0, unobserved: SLUGS.length - 1,
+      passing: 1, behind: 0, drifted: 0, incomplete: 0, not_applicable: 0, exception_authorized: 0, unobserved: SLUGS.length - 1,
     });
 
     const registry = status(cliAt(mainRoot, ["review", "--domain", "registry", "--json"]));
@@ -1238,7 +1299,8 @@ try {
     const data = status(piped);
     for (const agent of data.agents) {
       const scripts = groupOf(agent, "scaffold.scripts");
-      assert.equal(scripts.state, "fail");
+      const damaged = agent.agent_id === "mode-pm" || agent.agent_id === "droppings-pm";
+      assert.equal(scripts.state, damaged ? "fail" : "warn", `${agent.agent_id}: scripts the template added later have not been delivered yet`);
       assert.equal(itemsOf(scripts).length, MAX_ITEMS, `${agent.agent_id}: items are capped`);
       assert.ok(itemsOf(scripts).every((item) => item.kind === "missing" || item.kind === "stale-content" || item.kind === "wrong-mode" || item.kind === "unexpected-owned"));
       assert.ok(agent.scaffold.assets.drifted >= BULK_SCRIPTS, `${agent.agent_id}: the counts are computed over every item, got ${agent.scaffold.assets.drifted}`);

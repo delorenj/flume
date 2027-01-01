@@ -84,9 +84,11 @@ export const FLEET_HEALTH_POLICY_AGENT_EXCEPTION_KEYS = ["domain", "agent_id", "
  */
 export const FLEET_SCAFFOLD_MANIFEST_KEYS = [
   "template_submodule", "template_subdirectory", "render_suffix", "render_inputs",
-  "groups", "presence_only", "excluded_patterns", "runtime_dir",
+  "groups", "presence_only", "rolled_out", "excluded_patterns", "runtime_dir",
 ] as const;
 export const FLEET_SCAFFOLD_PRESENCE_ONLY_KEYS = ["path", "reason"] as const;
+/** Closed key set for one `scaffold_manifest.rolled_out[]` entry. `(path, blob)` is unique. */
+export const FLEET_SCAFFOLD_ROLLED_OUT_KEYS = ["path", "blob", "reason"] as const;
 
 /**
  * Closed key sets for the `profile_manifest` root block (schema 4) and each of
@@ -339,6 +341,13 @@ export interface FleetScaffoldPresenceOnly {
   reason: string;
 }
 
+export interface FleetScaffoldRolledOut {
+  path: string;
+  /** The git blob id of the version, in full. */
+  blob: string;
+  reason: string;
+}
+
 /**
  * Policy about the tracked template, so the scaffold observer knows what a
  * role directory SHOULD contain without reading a worktree.
@@ -358,6 +367,8 @@ export interface FleetScaffoldManifest {
   render_inputs: Record<string, string>;
   groups: Record<string, string>;
   presence_only: FleetScaffoldPresenceOnly[];
+  /** Versions a fleet-wide change wrote onto the desks, which no template commit ever held. */
+  rolled_out?: FleetScaffoldRolledOut[];
   excluded_patterns: string[];
   runtime_dir: string;
 }
@@ -1763,8 +1774,12 @@ export interface FleetScaffoldSummary {
     /** Selected agents the observer produced a result for. */
     applicable: number;
     passing: number;
+    /** Agents whose only difference is a template change that has not reached them yet. */
+    behind: number;
     drifted: number;
     incomplete: number;
+    /** Portable specialists: they have no role directory, so there is no scaffold to compare. */
+    not_applicable: number;
     /** Drifted agents whose every drifted group a `health_policy.agent_exceptions` entry covers. */
     exception_authorized: number;
     /** `total_registered - selected`, plus selected agents the observer never reached. */

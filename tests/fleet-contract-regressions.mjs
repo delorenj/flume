@@ -1197,7 +1197,7 @@ try {
 
   check("the current handbook requires only the host gateway and explicitly retires heartbeat units", () => {
     const contract = YAML.parse(readFileSync(TRACKED_CONTRACT, "utf8"));
-    assert.equal(contract.contract_version, "1.8.0");
+    assert.equal(contract.contract_version, "1.9.0");
     assert.equal(contract.service_model.host.gateway_unit, "hermes-gateway.service");
     assert.equal("heartbeat" in contract.service_manifest, false);
     assert.equal(contract.authorities.systemd_lifecycle.writable_fields.some((field) => field.includes("heartbeat")), false);
@@ -1488,6 +1488,18 @@ try {
   manifestRejects("a presence-only entry with no reason", (manifest) => {
     manifest.get("presence_only").get(0).set("reason", "  ");
   }, "scaffold_manifest.presence_only[0].reason", /non-empty/u);
+
+  manifestRejects("a rolled-out version of a path no group owns", (manifest) => {
+    manifest.get("rolled_out").get(0).set("path", "elsewhere/_lib.sh");
+  }, "scaffold_manifest.rolled_out[0].path", /group/u);
+
+  manifestRejects("a rolled-out version named by a shortened blob id", (manifest) => {
+    manifest.get("rolled_out").get(0).set("blob", "f58fb6987799");
+  }, "scaffold_manifest.rolled_out[0].blob", /40/u);
+
+  manifestRejects("a rolled-out version with no reason", (manifest) => {
+    manifest.get("rolled_out").get(0).set("reason", " ");
+  }, "scaffold_manifest.rolled_out[0].reason", /non-empty/u);
 
   manifestRejects("a render input fed by a field no authority declares", (manifest) => {
     manifest.get("render_inputs").set("display_name", "agents.{agent_id}.display_nmae");

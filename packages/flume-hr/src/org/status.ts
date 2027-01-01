@@ -451,6 +451,32 @@ const SOURCE_SCAFFOLD = "fleet-scaffold";
 /** The host-scoped rule id the source-integrity finding is filed under. */
 const SCAFFOLD_SOURCE_RULE_ID = "scaffold.source";
 
+/** The skip a portable specialist gets: authorized by the contract's `allowed_skips`, never by this file. */
+const SCAFFOLD_PORTABLE_RULE_ID = "scaffold.portable-specialist";
+
+/**
+ * The one Hermes install the fleet shares, as a host finding.
+ *
+ * Every profile runs from the checkout the host config names, so whether that
+ * checkout is at the pinned commit, clean, and tracking the configured remote is
+ * one fact about this machine. Said on every desk it put the whole fleet on
+ * notice for something no desk can change. A desk that declares some OTHER
+ * checkout keeps these facts on its own record.
+ */
+const HERMES_INSTALL_RULE_ID = "hermes.install";
+const HERMES_INSTALL_CHECKOUT_FACTS: ReadonlySet<string> = new Set(["hermes.checkout_identity", "hermes.checkout_head", "hermes.checkout_clean"]);
+const HERMES_INSTALL_ROW_FACT = "hermes.git_sha";
+
+/** The selected desks that run from the shared install: their row names the checkout the host config names. */
+function sharedInstallAgents(facts: readonly FleetProvenanceFact[], agentIds: readonly string[]): ReadonlySet<string> {
+  const selected = new Set(agentIds);
+  const shared = new Set<string>();
+  for (const fact of facts) {
+    if (fact.id === "hermes.repository" && fact.status === "match" && fact.agent_id !== null && selected.has(fact.agent_id)) shared.add(fact.agent_id);
+  }
+  return shared;
+}
+
 /** The profile observer (story 1.7): the profile tree gated, read, and proven through the canonical renderer's check. */
 const SOURCE_PROFILE = "fleet-profile";
 /** The three host-scoped rule ids the profile observer files its fleet-wide findings under. */
@@ -1422,6 +1448,8 @@ export function observeFromProvenance(
   facts: readonly FleetProvenanceFact[],
   agentId: string,
   domains: ReadonlySet<FleetStatusDomain>,
+  /** Desks on the shared install, whose checkout facts are filed once at host scope. */
+  sharedInstall: ReadonlySet<string> = new Set(),
 ): FleetStatusObservation[] {
   const out: FleetStatusObservation[] = [];
   const byDomain = new Map<FleetStatusDomain, number>();
@@ -1431,6 +1459,7 @@ export function observeFromProvenance(
     const { domain } = classifyFact(ctx, fact);
     byDomain.set(domain, (byDomain.get(domain) ?? 0) + 1);
     if (!domains.has(domain)) continue;
+    if (sharedInstall.has(agentId) && (HERMES_INSTALL_CHECKOUT_FACTS.has(fact.id) || fact.id === HERMES_INSTALL_ROW_FACT)) continue;
     out.push(factObservation(ctx, fact, domain, agentId));
   }
 
@@ -1463,6 +1492,8 @@ interface ScaffoldObservationInput {
   agentId: string;
   /** The observer's result for this agent, or undefined when it never ran. */
   result: FleetScaffoldAgentResult | undefined;
+  /** A portable specialist: it has a desk and a profile, and no role directory in any repository. */
+  portable: boolean;
   /** Whether the contract declares a `scaffold_manifest` at all. */
   manifestDeclared: boolean;
   /** The committed gitlink the comparison ran against, 40-hex, or null. */
@@ -1510,6 +1541,20 @@ function observeFromScaffold(ctx: FleetStatusContext, input: ScaffoldObservation
       summary: null,
     };
   }
+  if (input.portable) {
+    return {
+      observations: [observation(ctx, {
+        domain: "template_scaffold", agentId, state: "skip",
+        field: DOMAIN_FIELD.template_scaffold,
+        ruleId: SCAFFOLD_PORTABLE_RULE_ID,
+        summary: "a portable specialist has no role directory, so the role template does not apply to it",
+        source: SOURCE_SCAFFOLD,
+        observed: "no role directory, by design",
+        desired: "the role template is compared only for desks that live in a repository",
+      })],
+      summary: null,
+    };
+  }
   if (result === undefined) {
     return {
       observations: [observation(ctx, {
@@ -1549,13 +1594,15 @@ function observeFromScaffold(ctx: FleetStatusContext, input: ScaffoldObservation
     });
     const summary = group.state === "pass"
       ? `${group.owned} owned asset(s) in ${group.role_path} match the template ${desiredSuffix}`
-      : group.state === "fail"
+      : group.state === "warn"
+        ? `${group.drifted} asset(s) in ${group.role_path} behind the template and ${group.unexpected} it does not ship; a scaffold refresh brings them up to date`
+        : group.state === "fail"
         ? `${group.drifted} drifted, ${group.unexpected} unexpected and ${group.incomplete} undecided asset(s) in ${group.role_path}`
-        : `${group.incomplete} asset(s) in ${group.role_path} could not be compared`;
+        : `${group.incomplete} asset(s) in ${group.role_path} could not be compared${result.error === null ? "" : ` (${result.error})`}`;
     // An operator ruling covers DRIFT, never a collection error: an exception
     // is a decision about the fleet, and an `error` is this run failing to read
     // it, which no ruling can excuse.
-    const excepted = group.state === "fail" && input.exception !== null;
+    const excepted = (group.state === "fail" || group.state === "warn") && input.exception !== null;
     observations.push(observation(ctx, {
       domain: "template_scaffold", agentId, state: group.state,
       field: group.group,
@@ -1993,6 +2040,29 @@ function scaffoldObserverDrift(result: FleetScaffoldAgentResult | undefined): bo
     }
   }
   return false;
+}
+
+/**
+ * Whether a failing `hermes.pm-scaffold` says only what the observer already
+ * reads as "behind the template".
+ *
+ * The rule has one word for every difference, because its job is to say there is
+ * something to migrate. The observer can tell a desk that has not been refreshed
+ * from one that is damaged, so where BOTH looked, its reading decides how bad the
+ * rule's is. Anything the observer never read (the runtime memory file, the
+ * registry, a git-ignored desk file, a hand-written SOUL) keeps the rule's `fail`.
+ */
+function scaffoldRuleOnlyBehind(details: readonly unknown[], byAgent: ReadonlyMap<string, FleetScaffoldAgentResult>): boolean {
+  return details.length > 0 && details.every((line) => {
+    const match = /^([^\s:]+): (.+)$/u.exec(typeof line === "string" ? line : "");
+    const result = match === null ? undefined : byAgent.get(match[1]!);
+    if (match === null || result === undefined || result.error !== null) return false;
+    if (result.groups.some((group) => group.state === "fail" || group.state === "error")) return false;
+    const said = match[2]!;
+    // A SOUL an older composer rendered: the observer compares SOUL.md for presence only.
+    if (said.startsWith("soul-drift ")) return true;
+    return result.groups.some((group) => group.items.some((item) => said.split(" ").some((word) => word.endsWith(`/${item.path}`))));
+  });
 }
 
 /** One provenance fact as one observation. Shared by the per-agent and fleet paths. */
@@ -2688,6 +2758,7 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
     const ruling = policy.agentExceptions.find(({ entry }) => entry.domain === "template_scaffold" && entry.agent_id === agentId);
     return ruling ? { path: ruling.path, reason: ruling.entry.reason } : null;
   };
+  const isPortable = (agentId: string): boolean => rowsById.get(agentId)?.employment.value === "portable-specialist";
   let scaffoldParity: FleetScaffoldParity | null = null;
   const scaffoldByAgent = new Map<string, FleetScaffoldAgentResult>();
   if (manifest !== null) {
@@ -2696,7 +2767,7 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
       run: runContext,
       pjanglerRoot: resolveFlumeRoot(),
       manifest,
-      agents: agentIds.map((agentId) => ({
+      agents: agentIds.filter((agentId) => !isPortable(agentId)).map((agentId) => ({
         agentId,
         projectPath: repoByAgent.get(agentId) ?? null,
         roleDir: roleDirByAgent.get(agentId) ?? null,
@@ -2712,7 +2783,7 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
   const scaffoldCounts = {
     total_registered: inventory.totals.registered_agents,
     selected: agentIds.length,
-    applicable: 0, passing: 0, drifted: 0, incomplete: 0, exception_authorized: 0, unobserved: 0,
+    applicable: 0, passing: 0, behind: 0, drifted: 0, incomplete: 0, not_applicable: 0, exception_authorized: 0, unobserved: 0,
   };
   const ruleAgreement = { compared: 0, agree: 0, disagree: 0, not_compared: 0 };
 
@@ -2760,6 +2831,7 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
         declaredBank: declaredBankByAgent.get(agentId) ?? null,
         displayName: displayNameByAgent.get(agentId) ?? null,
         roleDir: profileRoleDirByAgent.get(agentId) ?? null,
+        portable: isPortable(agentId),
       })),
       // Fleet scope only: an `--agent` run inspects one registered profile and
       // never enumerates the root for extras.
@@ -3054,6 +3126,64 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
         next_action: sourceClassification.next_action,
         next_action_class: sourceClassification.next_action_class,
         justification: sourceClassification.justification,
+      },
+      states: new Map([[state, 1]]),
+    });
+  }
+
+  // -- the shared Hermes install: ONE host finding, never one per desk -------
+  const sharedInstall = domainSet.has("release_provenance") ? sharedInstallAgents(provenanceFacts, agentIds) : new Set<string>();
+  if (sharedInstall.size > 0) {
+    const shared = provenanceFacts.filter((fact) => fact.agent_id !== null && sharedInstall.has(fact.agent_id));
+    // One checkout, probed once: every desk's copy of these three facts is the same reading.
+    const checkout = shared.filter((fact) => fact.agent_id === shared[0]!.agent_id && HERMES_INSTALL_CHECKOUT_FACTS.has(fact.id));
+    const rows = shared.filter((fact) => fact.id === HERMES_INSTALL_ROW_FACT);
+    const behind = rows.filter((fact) => fact.status === "mismatch").length;
+    const silent = rows.filter((fact) => fact.status === "missing").length;
+    const state = rollUp([
+      ...checkout.map((fact) => ({ state: provenanceState(fact.status) })),
+      { state: behind + silent > 0 ? "warn" as const : "pass" as const },
+    ]);
+    const off = checkout.filter((fact) => fact.status !== "match");
+    const field = DOMAIN_FIELD.release_provenance;
+    const hostRetrieval = retrievalFor(null, "release_provenance", live);
+    const classification = classifyObservation({
+      domain: "release_provenance", state, field,
+      ruleId: HERMES_INSTALL_RULE_ID, ruleScope: "host", source: SOURCE_PROVENANCE,
+      capability: null, evidence: null, fixable: false,
+      exceptionId: null, exceptionReason: null,
+      freshness: "not_applicable",
+      repo: null,
+      retrieval: hostRetrieval,
+      activationField: ctx.activationField,
+      activationOwner: ctx.activationOwner,
+    }, ctx.policy);
+    const pair = (fact: FleetProvenanceFact): string => (
+      `${fact.id}: ${fact.status}, desired ${fact.desired.value ?? fact.desired.state}, observed ${fact.observed.value ?? fact.observed.state}`
+    );
+    hostByRule.set(HERMES_INSTALL_RULE_ID, {
+      finding: {
+        rule_id: HERMES_INSTALL_RULE_ID,
+        owner: ctx.domainOwner("release_provenance"),
+        domain: "release_provenance",
+        state,
+        summary: bounded(redactHome(
+          `the Hermes install ${sharedInstall.size} desk(s) share ${off.length === 0 ? "is the one the host config pins" : `differs from the host config: ${off.map((fact) => `${fact.id.replace("hermes.checkout_", "")} ${fact.status}`).join(", ")}`}`
+          + `${behind + silent === 0 ? "" : `; ${behind} row(s) record another commit and ${silent} record none`}`,
+        )),
+        details: boundedDetails(checkout.map((fact) => redactHome(pair(fact)))),
+        finding_id: statusFindingId("host", null, "release_provenance", HERMES_INSTALL_RULE_ID, field, SOURCE_PROVENANCE),
+        retrieval: hostRetrieval,
+        applicability: classification.applicability,
+        evidence: classification.evidence,
+        freshness: classification.freshness,
+        severity: classification.severity,
+        repair: classification.repair,
+        observed: bounded(redactHome(off.length === 0 ? "as pinned" : off.map(pair).join("; "))),
+        desired: "the shared checkout at the pinned commit, clean, and tracking the configured remote",
+        next_action: classification.next_action,
+        next_action_class: classification.next_action_class,
+        justification: classification.justification,
       },
       states: new Map([[state, 1]]),
     });
@@ -3404,7 +3534,7 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
       });
       own.push({ ...auxiliary, next_action: bounded(cause.nextAction), next_action_class: "read-only" });
     }
-    if (needsProvenance) own.push(...observeFromProvenance(ctx, provenanceFacts, agentId, domainSet));
+    if (needsProvenance) own.push(...observeFromProvenance(ctx, provenanceFacts, agentId, domainSet, sharedInstall));
 
     // Story 1.6: the scaffold observer's group observations and per-agent
     // summary. The bucket counts are taken HERE, over every selected agent,
@@ -3417,6 +3547,7 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
       const scaffold = observeFromScaffold(ctx, {
         agentId,
         result: scaffoldResult,
+        portable: isPortable(agentId),
         manifestDeclared: manifest !== null,
         gitlink: scaffoldParity?.source.gitlink ?? null,
         exception: scaffoldExceptionFor(agentId),
@@ -3424,14 +3555,16 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
       });
       own.push(...scaffold.observations);
       scaffoldSummary = scaffold.summary;
-      if (!scaffoldObserved) scaffoldCounts.unobserved += 1;
+      if (isPortable(agentId)) scaffoldCounts.not_applicable += 1;
+      else if (!scaffoldObserved) scaffoldCounts.unobserved += 1;
       else {
         scaffoldCounts.applicable += 1;
         if (scaffoldResult.groups.some((group) => group.state === "error")) scaffoldCounts.incomplete += 1;
         else if (scaffoldResult.groups.some((group) => group.state === "fail")) {
           if (scaffoldExceptionFor(agentId) !== null) scaffoldCounts.exception_authorized += 1;
           else scaffoldCounts.drifted += 1;
-        } else scaffoldCounts.passing += 1;
+        } else if (scaffoldResult.groups.some((group) => group.state === "warn")) scaffoldCounts.behind += 1;
+        else scaffoldCounts.passing += 1;
       }
     }
 
@@ -3730,9 +3863,11 @@ export async function collectFleetStatus(options: FleetStatusOptions): Promise<F
           }
           continue;
         }
-        const ruleSummary = nonEmptyString(rule.summary) ?? nonEmptyString(rule.title) ?? ruleId;
+        const ruleDetails: readonly unknown[] = Array.isArray(rule.details) ? rule.details : [];
+        const onlyBehind = ruleId === "hermes.pm-scaffold" && state === "fail" && scaffoldRuleOnlyBehind(ruleDetails, scaffoldByAgent);
+        const ruleSummary = `${nonEmptyString(rule.summary) ?? nonEmptyString(rule.title) ?? ruleId}${onlyBehind ? ", all of them only behind the template" : ""}`;
         own.push(observation(ctx, {
-          domain, agentId, state,
+          domain, agentId, state: onlyBehind ? "warn" : state,
           field: DOMAIN_FIELD[domain],
           owner,
           ruleId,

@@ -170,6 +170,11 @@ export interface FleetProfileAgentInput {
    * the singleton links are then `unverifiable`.
    */
   roleDir: string | null;
+  /**
+   * A portable specialist has no role directory: its SOUL, sessions and memories
+   * live in the profile itself, so a real entry there is where it belongs.
+   */
+  portable?: boolean;
 }
 
 export interface FleetProfileContext {
@@ -747,8 +752,11 @@ function erroredAspect(code: string, detail: string): FleetProfileAspect {
 // reads a file: the observer could not establish the bytes, so it says so
 // rather than calling the file malformed or missing.
 const PATH_RANK = (kind: FleetProfileItemKind): FleetStatusState => (kind === "unreadable" ? "error" : kind === "unverifiable" ? "warn" : "fail");
+// An absent identity file is a `warn`: Hermes reads it only for a description and
+// a display name, and a desk without one serves every turn. A file that is there
+// and says the wrong thing is still a `fail`.
 const IDENTITY_RANK = (kind: FleetProfileItemKind): FleetStatusState => (
-  kind === "too-large" || kind === "unreadable" ? "error" : kind === "unknown-key" ? "warn" : kind === "inert-config-block" ? "pass" : "fail"
+  kind === "too-large" || kind === "unreadable" ? "error" : kind === "unknown-key" || kind === "missing" ? "warn" : kind === "inert-config-block" ? "pass" : "fail"
 );
 const CONFIG_RANK = (kind: FleetProfileItemKind): FleetStatusState => (
   kind === "base-missing" || kind === "too-large" || kind === "unreadable" || kind === "renderer-failed" || kind === "renderer-timeout" || kind === "renderer-unavailable" ? "error" : "fail"
@@ -834,6 +842,7 @@ async function inspectAgent(ctx: FleetProfileContext, shared: Shared, input: Fle
       pathItems.push({ path: link, kind: "unverifiable", desired: "a link into this agent's role-local runtime", observed: "an entry that could not be lstat'ed", detail: `unverifiable:${link}` });
       continue;
     }
+    if (kind !== "symlink" && input.portable === true) continue;
     if (kind !== "symlink") {
       // The template provisions every one of these as a link into the agent's
       // runtime. A real file or directory here is state living inside the

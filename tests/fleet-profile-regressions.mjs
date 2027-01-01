@@ -1412,7 +1412,7 @@ try {
 
   // -- identity-file shapes ------------------------------------------------------
 
-  check("identity-file shapes: missing, symlink, malformed and a mismatched name fail; an unknown key warns; an inert config block is recorded and passes", () => {
+  check("identity-file shapes: symlink, malformed and a mismatched name fail; a missing file and an unknown key warn; an inert config block is recorded and passes", () => {
     const data = status(cliAt(mainRoot, STATUS_ARGS));
     const expect = (id, state, kinds) => {
       const identity = fieldOf(agentNamed(data, id), FIELDS.identity);
@@ -1420,7 +1420,7 @@ try {
       assert.deepEqual(kindsOf(identity), kinds, id);
       return identity;
     };
-    expect("noid-pm", "fail", ["missing"]);
+    expect("noid-pm", "warn", ["missing"]);
     expect("idlink-pm", "fail", ["symlink"]);
     expect("idbad-pm", "fail", ["malformed"]);
     const unknown = expect("idunknown-pm", "warn", ["unknown-key"]);
@@ -1849,6 +1849,14 @@ try {
     assert.equal(real.profile.path.code, "misowned-link");
     assert.equal(fieldOf(real, FIELDS.bank).state, "pass", "the gate passed; the dependents are still read");
     assert.equal(textOf(real).includes("Nous Research"), false, "the file's body is never read");
+    // A portable specialist has no role directory: its SOUL belongs in the profile itself.
+    const portable = join(alt.fleet, "portable-registry.yaml");
+    const desk = join(alt.home, ".agents", "workforce", "solo-pm");
+    writeFileSync(portable, YAML.stringify({ schema_version: 1, agents: { "solo-pm": {
+      identity: "solo-pm", employment: "portable-specialist", desk_path: desk, definition_path: join(desk, "agent.yaml"), profile_name: "solo-pm", display_name: "solo PM",
+    } } }), "utf8");
+    const resident = agentNamed(status(cliAt(mainRoot, [...STATUS_ARGS, "--agent-registry", portable], alt.env)), "solo-pm");
+    assert.equal(itemsOf(fieldOf(resident, FIELDS.path)).some((item) => item.path === "SOUL.md"), false, "a portable specialist's own SOUL is where it belongs");
     const through = agentNamed(data, "linked-pm");
     assert.equal(fieldOf(through, FIELDS.path).state, "pass", JSON.stringify(fieldOf(through, FIELDS.path).items));
     assert.equal(through.profile.path.code, "ok", "a link into the runtime by realpath is still this agent's runtime");

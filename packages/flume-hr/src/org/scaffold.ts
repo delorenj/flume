@@ -115,7 +115,8 @@ export interface FleetScaffoldGroupResult {
   group: string;
   /** The role-relative path the leaf owns, e.g. `.scripts/`. */
   role_path: string;
-  state: "pass" | "fail" | "error";
+  /** `warn` is a group that is only BEHIND the template: see `isBehindTemplate`. */
+  state: "pass" | "warn" | "fail" | "error";
   owned: number;
   matching: number;
   drifted: number;
@@ -398,7 +399,30 @@ interface AgentScan {
   wipPaths: Set<string>;
   wipPreserved: number;
   ignoredEntries: number;
+  /** Role paths this repository once tracked and no longer has on disk. Null when that could not be read. */
+  removed: Set<string> | null;
   probe: FleetProbeRecord;
+}
+
+/** The detail on an owned script the template added after this desk was scaffolded. */
+const NEVER_DELIVERED = "never-delivered";
+
+/**
+ * Whether one item only says the desk is BEHIND the template, rather than damaged.
+ *
+ * Every desk is behind for as long as a template change has not been rolled
+ * out to it, and it keeps working: the bytes it holds are bytes the template
+ * shipped. Counting that as a failure put the whole fleet on notice after every
+ * template commit and hid the desks that really are broken. What still fails is
+ * everything a refresh would not explain: an edit nobody upstream made, a file
+ * somebody removed, a wrong mode or type, a link out of the repository, and any
+ * of the single files a desk cannot run without.
+ */
+function isBehindTemplate(item: ScaffoldAssetFinding): boolean {
+  return item.kind === "stale-content"
+    // A tracked runtime dropping is not an old template file: a refresh leaves it, and somebody has to untrack it.
+    || (item.kind === "unexpected-owned" && item.detail === null)
+    || (item.kind === "missing" && item.detail === NEVER_DELIVERED);
 }
 
 function absent(): ScaffoldObservedAsset {
@@ -415,7 +439,7 @@ function absent(): ScaffoldObservedAsset {
 async function scanAgent(ctx: FleetScaffoldContext, source: SourceInspection, input: FleetScaffoldAgentInput): Promise<AgentScan> {
   const scan: AgentScan = {
     input, roleDir: null, roleDirSource: input.roleDir !== null ? "registry" : "default", error: null, top: null,
-    observed: new Map(), tracked: [], wipPaths: new Set(), wipPreserved: 0, ignoredEntries: 0,
+    observed: new Map(), tracked: [], wipPaths: new Set(), wipPreserved: 0, ignoredEntries: 0, removed: null,
     probe: { id: "", kind: SCAFFOLD_PROBE_KIND, target: "", outcome: "skipped", reason: null },
   };
   const fail = (error: string, outcome: FleetProbeRecord["outcome"] = "skipped"): AgentScan => {
@@ -550,6 +574,22 @@ async function scanAgent(ctx: FleetScaffoldContext, source: SourceInspection, in
       // ENOENT, or an unreadable parent: absent either way.
     }
     scan.observed.set(asset.rolePath, seen);
+  }
+
+  // -- was an absent script removed, or has it simply not arrived yet? --------
+  // Asked only when a directory group lacks a file. A path the index still holds
+  // was deleted from the worktree; one history deleted was removed on purpose.
+  const isMember = (asset: ManifestAsset): boolean => ctx.manifest.groups[asset.group]?.endsWith("/") === true;
+  if (source.assets.some((asset) => isMember(asset) && scan.observed.get(asset.rolePath)?.present === false)) {
+    const deleted = await probeRaw(ctx.run, gitArgv(top, ["log", "--no-renames", "--diff-filter=D", "--format=", "--name-only", "-z", "--", pathspec]));
+    throwIfCancelled(ctx.run);
+    if (deleted.outcome === "ok" && deleted.value !== null) {
+      scan.removed = new Set(scan.tracked);
+      for (const entry of deleted.value.toString("utf8").split("\u0000")) {
+        const rolePath = toRole(entry.replace(/^\n+/u, ""));
+        if (rolePath !== null) scan.removed.add(rolePath);
+      }
+    }
   }
 
   scan.probe = { ...scan.probe, outcome: "ok", reason: null };
@@ -721,9 +761,19 @@ export async function collectScaffoldParity(ctx: FleetScaffoldContext): Promise<
     }
     const desired = desiredByAgent[index] ?? [];
     const renderedLineage = lineage.rendered.get(index) ?? new Map<string, Set<string>>();
+    const rolledOut = new Set((manifest.rolled_out ?? []).map((version) => `${version.path} ${version.blob}`));
     let findings = compareAssets(desired, (asset) => scan.observed.get(asset.path) ?? absent(), {
-      inLineage: (id, path) => lineage.verbatim.has(id) || (renderedLineage.get(path)?.has(id) ?? false),
+      inLineage: (id, path) => lineage.verbatim.has(id) || rolledOut.has(`${path} ${id}`) || (renderedLineage.get(path)?.has(id) ?? false),
     });
+    const removed = scan.removed;
+    if (removed !== null) {
+      findings = findings.map((finding) => (
+        finding.kind === "missing" && finding.detail === null && !removed.has(finding.path)
+          && source.assets.some((asset) => asset.rolePath === finding.path && manifest.groups[asset.group]?.endsWith("/") === true)
+          ? { ...finding, detail: NEVER_DELIVERED }
+          : finding
+      ));
+    }
     if (lineage.unobserved) {
       // A lineage probe failed, so stale-versus-modified is undecidable for
       // this run. Reported as incomplete rather than guessed either way.
@@ -761,7 +811,7 @@ export async function collectScaffoldParity(ctx: FleetScaffoldContext): Promise<
       const owned = ownedHere.length;
       return {
         group, role_path: rolePath,
-        state: incompletePaths.size > 0 ? "error" : driftedPaths.size > 0 || unexpected > 0 ? "fail" : "pass",
+        state: incompletePaths.size > 0 ? "error" : items.length === 0 ? "pass" : items.every(isBehindTemplate) ? "warn" : "fail",
         owned,
         matching: owned - incompletePaths.size - driftedPaths.size,
         drifted: driftedPaths.size,

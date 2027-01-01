@@ -1476,8 +1476,10 @@ export function formatFleetStatusReport(status: FleetStatus): string {
       lines.push(`       ${dim(glyph.arrow)} ${joinDot([
         dim(`scaffold parity over ${counts.applicable} of ${counts.selected} selected`),
         counts.passing ? green(`${counts.passing} passing`) : dim("0 passing"),
+        counts.behind ? yellow(`${counts.behind} behind`) : dim("0 behind"),
         counts.drifted ? red(`${counts.drifted} drifted`) : dim("0 drifted"),
         counts.incomplete ? yellow(`${counts.incomplete} incomplete`) : dim("0 incomplete"),
+        ...(counts.not_applicable ? [dim(`${counts.not_applicable} without a role directory`)] : []),
         counts.exception_authorized ? gray(`${counts.exception_authorized} exception`) : dim("0 exception"),
         counts.unobserved ? yellow(`${counts.unobserved} unobserved`) : dim("0 unobserved"),
       ])}`);

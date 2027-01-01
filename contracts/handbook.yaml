@@ -45,7 +45,7 @@
 # very drift this contract exists to name.
 
 schema_version: 5
-contract_version: 1.8.0
+contract_version: 1.9.0
 
 compatibility:
   min_schema_version: 1
@@ -684,6 +684,11 @@ health_policy:
       reason: >-
         A default audit reads no global settings file, so the host hook
         projection is not applicable to it.
+    - rule_id: scaffold.portable-specialist
+      reason: >-
+        A portable specialist is hired to a desk under the workforce directory
+        and has no role directory in any repository, so the role template has
+        nothing to be compared with.
 
   # How long a recorded timestamp may go unrefreshed before the value it stamps
   # stops counting as current evidence. Reported as a BUCKET and never as an
@@ -755,6 +760,30 @@ scaffold_manifest:
       reason: >-
         The operator's persona for the agent. The fanout writes it only when
         absent, so its content is the operator's, not the template's.
+  # Versions a fleet-wide change wrote straight onto the desks. No template
+  # commit ever held these exact bytes, so without this list they read as an edit
+  # somebody made to one desk, on every desk the change reached. They count as an
+  # older version: behind the template, never locally modified. The next scaffold
+  # refresh replaces them, and an entry no desk holds any more can go.
+  rolled_out:
+    - path: .scripts/_lib.sh
+      blob: f58fb6987799821606b7687abb829abc7cef8f86
+      reason: The 2026-10-17 change that pointed every desk's launcher defaults at the
+        one shared Hermes install.
+    - path: .scripts/01-config.sh
+      blob: fc4af67629602314362bf52b84bbb3b6d1150c44
+      reason: The 2026-10-17 change that pointed every desk's launcher defaults at the
+        one shared Hermes install.
+    - path: .scripts/config.example.toml
+      blob: 570e17fa84eed1f18f908d29ffe830ae4153db39
+      reason: The 2026-10-17 change that pointed every desk's launcher defaults at the
+        one shared Hermes install.
+    - path: .runtime-scaffold/.gitignore
+      blob: e23e4348b67e30986c2348f8892c12c013ce3fa0
+      reason: The 2026-08-28 change that retired the per-desk Bloodbank consumer.
+    - path: .runtime-scaffold/README.md
+      blob: c22ba92e5bf3acea4533033421d9ea776ff73b9f
+      reason: The 2026-08-28 change that retired the per-desk Bloodbank consumer.
   # Never allowed in the tree at the gitlink. Matching a tracked file in a role
   # directory makes it `unexpected-owned`; matching a template path makes the
   # source `source-contaminated`.

@@ -2141,6 +2141,42 @@ process.exit(0);
     rmSync(projects, { force: true });
   });
 
+  check("the install the desks share is judged once, as a host finding, and a desk on another checkout keeps its own", () => {
+    const install = join(temp, "install", "shared");
+    const other = join(temp, "install", "other");
+    for (const repo of [install, other]) {
+      mkdirSync(repo, { recursive: true });
+      assert.equal(git(repo, ["init", "--quiet"]).status, 0);
+      writeFileSync(join(repo, "README.md"), "# install\n", "utf8");
+      assert.equal(git(repo, ["add", "-A"]).status, 0);
+      assert.equal(git(repo, ["commit", "--quiet", "-m", "seed"]).status, 0);
+    }
+    writeFileSync(join(install, "README.md"), "# install, edited\n", "utf8");
+    const config = join(temp, "install-config.toml");
+    const pinned = readFileSync(isolation.HERMES_TEMPLATE_CONFIG, "utf8");
+    writeFileSync(config, pinned.replace(/^hermes_repo = .*$/mu, `hermes_repo = "${install}"`), "utf8");
+    const agents = join(temp, "install-agents.yaml");
+    const projects = join(temp, "install-projects.yaml");
+    const on = (slug, repo) => ({ ...agentRow(slug), hermes: { ...agentRow(slug).hermes, repo } });
+    writeFileSync(agents, YAML.stringify({ schema_version: 1, agents: {
+      "one-pm": on("one", install), "two-pm": on("two", install), "apart-pm": on("apart", other),
+    } }), "utf8");
+    writeProjectRegistry(projects, ["one", "two", "apart"]);
+    const data = status(cli([
+      "review", "--domain", "release_provenance", "--json", "--agent-registry", agents, "--project-registry", projects,
+    ], { HERMES_TEMPLATE_CONFIG: config }));
+
+    const findings = data.host.filter((item) => item.rule_id === "hermes.install");
+    assert.equal(findings.length, 1, "one checkout is one finding, however many desks run from it");
+    assert.match(findings[0].summary, /the Hermes install 2 desk\(s\) share differs from the host config/u);
+    assert.match(findings[0].summary, /clean dirty/u);
+    const onCheckout = (id) => agentNamed(data, id).observations.filter((item) => /checked out|uncommitted changes/u.test(item.summary));
+    assert.deepEqual([onCheckout("one-pm"), onCheckout("two-pm")], [[], []], "no desk is blamed for the shared checkout");
+    assert.ok(onCheckout("apart-pm").some((item) => item.state === "fail"), "a desk on its own checkout still answers for it");
+
+    for (const path of [config, agents, projects]) rmSync(path, { force: true });
+  });
+
   check("no invocation in this suite wrote to this repository", () => {
     // The whole-suite half of the zero-write proof. Every `cli()` call already
     // asserts the isolated scratch tree and the tracked contract are untouched;

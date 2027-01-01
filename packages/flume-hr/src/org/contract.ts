@@ -41,6 +41,7 @@ import {
   FLEET_RETIRED_KEYS,
   FLEET_SCAFFOLD_MANIFEST_KEYS,
   FLEET_SCAFFOLD_PRESENCE_ONLY_KEYS,
+  FLEET_SCAFFOLD_ROLLED_OUT_KEYS,
   FLEET_SERVICE_MANIFEST_ENTRYPOINT_KEYS,
   FLEET_SERVICE_MANIFEST_HEARTBEAT_KEYS,
   FLEET_SERVICE_MANIFEST_KEYS,
@@ -1189,6 +1190,29 @@ function validateScaffoldManifest(policy: Record<string, unknown>): FleetDiagnos
         else seen.add(path);
         // A presence-only asset is a decision not to compare content, and a
         // decision needs a reason an operator can read.
+        if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) fail(`${at}.reason`, "reason must be a non-empty string");
+      });
+    }
+  }
+
+  const rolledOut = block.rolled_out;
+  if (rolledOut !== undefined) {
+    if (!Array.isArray(rolledOut)) fail("scaffold_manifest.rolled_out", "rolled_out must be a list");
+    else {
+      const seen = new Set<string>();
+      rolledOut.forEach((entry: unknown, index: number) => {
+        const at = `scaffold_manifest.rolled_out[${index}]`;
+        if (!isRecord(entry)) { fail(at, "rolled_out entry must be a mapping"); return; }
+        for (const key of Object.keys(entry)) {
+          if (!(FLEET_SCAFFOLD_ROLLED_OUT_KEYS as readonly string[]).includes(key)) fail(`${at}.${key}`, "unknown rolled_out key");
+        }
+        const path = entry.path;
+        if (!relativeInside(path) || path.endsWith("/")) fail(`${at}.path`, "path must be a role-relative file path");
+        else if (Object.keys(groupTable).length > 0 && groupFor(path, groupTable) === null) fail(`${at}.path`, `${path} resolves to no declared group`);
+        // A whole id, never a prefix: this is what says "these exact bytes are ours".
+        if (typeof entry.blob !== "string" || !/^[0-9a-f]{40}$/u.test(entry.blob)) fail(`${at}.blob`, "blob must be a full 40-character git blob id");
+        else if (seen.has(`${String(path)} ${entry.blob}`)) fail(`${at}.blob`, `duplicate rolled_out version of ${String(path)}`);
+        else seen.add(`${String(path)} ${entry.blob}`);
         if (typeof entry.reason !== "string" || entry.reason.trim().length === 0) fail(`${at}.reason`, "reason must be a non-empty string");
       });
     }
