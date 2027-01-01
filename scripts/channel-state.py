@@ -128,6 +128,24 @@ def file_mode(path: Path, default: int) -> int:
         return default
 
 
+def before_render(r, generated: Path) -> list[tuple[Path, bytes | None, int]]:
+    """config.yaml and the renderer's record of it, as they are now. They go back together: a record left
+    from an undone render would make a later one take the restored values for edits made by hand."""
+    record = r.render_record_path(generated) if hasattr(r, "render_record_path") else None
+    return [(path, read_bytes(path), file_mode(path, 0o600)) for path in (generated, record) if path]
+
+
+def put_back(written: list[tuple[Path, bytes | None, int]]) -> None:
+    for path, content, mode in reversed(written):
+        try:
+            if content is None:
+                path.unlink(missing_ok=True)
+            elif read_bytes(path) != content:
+                write_atomic(path, content, mode)
+        except (OSError, Refusal):
+            pass  # keep restoring the rest; the error being raised is the original one
+
+
 def render_delta(delta: dict, original: bytes | None) -> bytes:
     """The full-dump FALLBACK: keep the original's comment lines, then the mapping.
 
@@ -351,7 +369,7 @@ def apply(req: dict) -> dict:
         with r.PROFILE_LOCK.ProfileConfigLock(pdir):
             reg_before = read_bytes(registry)
             delta_before = read_bytes(delta_path)
-            gen_before = read_bytes(generated_path)
+            gen_before = before_render(r, generated_path)
             if reg_before is None:
                 raise Refusal("registry-missing", f"registry not found: {registry}")
             data = yaml.safe_load(reg_before.decode("utf-8")) or {}
@@ -416,24 +434,17 @@ def apply(req: dict) -> dict:
             base = r.load_yaml(r.BASE)
             # THE expected config (merge + renderer pins) from the delta as it will be written.
             expected = r.expected_config(base, delta, pdir)
-            # Each file joins `written` only AFTER it was replaced, so a failure restores exactly what changed.
+            # A failure restores exactly what changed: put_back leaves a file that still has its bytes alone.
             written: list[tuple[Path, bytes | None, int]] = []
             try:
                 backup = r.backup([generated_path, delta_path], "channel")
                 write_atomic(delta_path, delta_after, 0o600)
                 written.append((delta_path, delta_before, file_mode(delta_path, 0o600)))
+                written += gen_before  # before the call: a render can fail between its two files
                 r.write_generated(generated_path, expected)
-                written.append((generated_path, gen_before, file_mode(generated_path, 0o600)))
                 write_atomic(registry, reg_after, file_mode(registry, 0o600))
             except BaseException:
-                for path, content, mode in reversed(written):
-                    try:
-                        if content is None:
-                            path.unlink(missing_ok=True)
-                        else:
-                            write_atomic(path, content, mode)
-                    except OSError:
-                        pass  # keep restoring the rest; the error being raised is the original one
+                put_back(written)
                 raise
     return {
         "ok": True,
@@ -479,7 +490,7 @@ def apply_desk_refs(req: dict) -> dict:
     with RegistryLock(registry):
         with r.PROFILE_LOCK.ProfileConfigLock(pdir):
             delta_before = read_bytes(delta_path)
-            gen_before = read_bytes(generated_path)
+            gen_before = before_render(r, generated_path)
             try:
                 delta = r.load_yaml(delta_path)
             except SystemExit as exc:
@@ -514,17 +525,10 @@ def apply_desk_refs(req: dict) -> dict:
                 backup = r.backup([generated_path, delta_path], "desk-refs")
                 write_atomic(delta_path, delta_after, 0o600)
                 written.append((delta_path, delta_before, file_mode(delta_path, 0o600)))
+                written += gen_before  # before the call: a render can fail between its two files
                 r.write_generated(generated_path, expected)
-                written.append((generated_path, gen_before, file_mode(generated_path, 0o600)))
             except BaseException:
-                for path, content, mode in reversed(written):
-                    try:
-                        if content is None:
-                            path.unlink(missing_ok=True)
-                        else:
-                            write_atomic(path, content, mode)
-                    except OSError:
-                        pass
+                put_back(written)
                 raise
     return {
         "ok": True,
