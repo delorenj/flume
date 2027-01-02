@@ -104,111 +104,91 @@ jobs lacking an enabled Candybar owner. These unrelated clocks were not changed.
 That observation is neither post-activation evidence nor a clean-machine pass.
 The backup Candybar was reported unregistered; no schedule action was performed.
 
-## Bounded owner decision — coordinated quiescence (2027-01-02)
+## Independent review correction and bounded design (2027-01-02)
 
-**Recommendation: authorize a coordinated, fleet-wide quiescence window, not a
-filesystem snapshot.** Scope is every registered Flume employee, including post
-profiles and runtimes and portable profiles/desks, plus the isolated restore
-parent and its ancestors. This is a proposed operational contract, **not an
-implemented or verified fence**, and does not lift the HOLD.
+Independent review of `b2bb0818e2f6e6980056b9cc10cc7ce084d87e3a`: SPEC
+**PARTIAL**, QUALITY **CHANGES REQUESTED** for the decision text, executable
+**HOLD**. Its universal same-UID exclusion and mandatory fleet-wide nightly drain
+were not justified; that recommendation is withdrawn. This correction changes no
+executable behavior and does not lift the hold. Ordinary scoped branch commit/push
+is authorized; the no-main-landing restriction is a technical hold, not a missing
+publication approval. Earlier observations and independent-review limitations
+above remain historical evidence, not newly reproduced current-revision attacks.
 
-Observed interfaces and limits on this checkout/host:
+### Required boundaries and intended operation
 
-- `findmnt -T "$HOME"` and `findmnt -T "$HOME/code/33GOD"` both report `/` on
-  `/dev/nvme0n1p2`, `ext4`; `btrfs` and `zfs` commands were not found. `lvs`,
-  `bwrap`, and `unshare` exist, but presence is not evidence that these roots
-  have an available, supported, atomic snapshot or a namespace fence for all
-  writers. Other actual inventoried source mounts have not been checked. No
-  snapshot, unshare or sandbox operation was attempted.
-- The workforce's documented host gateway is `hermes-gateway.service`, serving
-  profiles and the Bloodbank lane; its documented `unserve-profile` /
-  `serve-profile` socket operations route profiles, but neither the reviewed Flume
-  source nor this investigation establishes an all-writer drain/lease, prevention
-  of new writers, or control of standalone Hermes processes. The documented
-  `hermes-gateway-restart` waits for idle to restart; it is not evidence of a held
-  backup quiescence lease. The only adapter `flock` at lines 598–604 serializes
-  backup runs at the destination, not profile, sidecar or restore namespace writers.
-- At lines 226–253 the adapter uses `sqlite3.connect` on a procfd spelling,
-  `PRAGMA database_list` and pathname checks; the system Python connection does
-  not expose `file_control`. This does not authenticate SQLite's open inode or
-  stabilize its database/WAL/journal names. At lines 674–714 restore checks parent
-  and stage before separate rename/cleanup; `RENAME_NOREPLACE` fences the target
-  name only. No supported enforceable source/restore exclusion interface was
-  identified under the current no-service-control/no-permission-change authority.
+A supported solution must bind the SQLite connection's actual source to the
+inventoried authority, retain correct SQLite locking and database/WAL/journal
+namespace semantics for the operation, and contain restore extraction, publication
+and cleanup outside active sources. Ordinary concurrent SQLite writes are expected:
+SQLite's backup API and normal SQLite locking are intended to handle them; blanket
+writer shutdown is not established as necessary. Procfd spelling, pathname checks
+or `PRAGMA database_list` alone do not authenticate the held source; the previous
+synthetic ABA observation remains relevant. No custom VFS, private ABI, raw live
+copies, hardlink aliases, `immutable`, `nolock`, or simple extra pathname checks
+are proposed.
 
-**One bounded authorization requested from the host/operator and Flume owners:**
-permit them to coordinate, for each nightly backup's source-inventory-through-
-SQLite-close and staging interval, and separately for each isolated restore's
-parent-validation-through-publication/cleanup interval, a complete writer drain
-and an enforced no-new-writers/no-namespace-mutations window. This explicitly
-includes the single `hermes-gateway.service` and its Bloodbank/chat work, gateway
-watchdog/restart coordination, Candybar-triggered Hermes or other jobs that write
-any inventoried profile/runtime/portable desk, standalone interactive/headless
-Hermes agents and their child processes, Flume hire/onboard/remediate/offboard,
-Skillex sync and any other process or operator able to change those source paths,
-their ancestors or SQLite sidecars. For restore also exclude every other same-user
-process and operator capable of renaming the chosen parent, its ancestors or stage
-entry. The exact live process/job list is **not yet established**: discovery and
-owner acknowledgment of each actual writer is a mandatory precondition, not an
-assumption that the above categories are exhaustive. Unknown or unmanageable
-writers, including arbitrary same-UID actors, mean **abort and keep the hold**.
-Stopping only the gateway, a voluntary marker, a backup-only flock, or a one-time
-process scan does not enforce this contract.
+For a restore, a private, owner-controlled parent outside live sources and Git,
+with the operator and normal lifecycle tools not moving that chosen parent or
+altering its staging entry during the operation, is a plausible intended-operation
+contract. A 0700 parent alone does not exclude same-UID processes: arbitrary
+hostile same-UID mutation and unrelated activity are not the default threat model,
+and any such residual assumption must be explicit. The current candidate still
+checks before separate operations, and `RENAME_NOREPLACE` protects the destination
+name, not the staging identity or parent placement. No implemented contract or test
+currently demonstrates that the intended restore assumptions are honored; retain
+HOLD rather than claiming this candidate is safe.
 
-Operational effect: fleet invocations and writes are delayed for the coordinated
-staging window; in-flight turns must drain or the run aborts, not be silently cut.
-Restore requires its own exclusive maintenance window. This is recurring nightly
-service impact, potentially the duration of the full inventory and staging, not
-just SQLite's backup call. No duration or ability to drain is claimed yet. Candybar
-remains the only recurring clock; forever-ago remains the archive/retention engine.
-No agent role, behavior or old Git history is changed.
+### Current metadata-only inventory
 
-**Executable continuation after the scoped authorization, not a command to run
-now:**
+`/usr/bin/python3 scripts/hermes-runtime-backup.py inventory` returned **exit 0**,
+`status: success`, **70 registered employees, 140 declared roots, zero errors**.
+For each canonical physical root returned, `findmnt -n -o TARGET,SOURCE,FSTYPE -T`
+returned `/ /dev/nvme0n1p2 ext4` (140/140, all roots present). The current CLI
+reported **no named omissions**; the earlier 48-row observation and missing
+`delonet-company-reporter` remain historical, not a present omission claim. This
+is one point-in-time registry/path/required-store metadata check: not proof that
+all data is covered, no independent physical scan, no race-safe capture or live
+restore. No database, session, memory or credential payload was opened for the
+inventory, and no archive or receipt was made. `btrfs` and `zfs` commands were
+absent; `lvs`, `bwrap` and `unshare` exist but do not establish a supported
+snapshot or exclusion interface.
 
-1. Host/Hermes/Candybar/Flume owners inventory all source mounts, writers and
-   namespace mutators read-only; agree on a supported coordination mechanism that
-   blocks new writers throughout the interval and on fail-closed handling if any
-   writer or ancestor cannot be controlled. Specify and prove release/recovery on
-   timeout, crash and partial drain, including watchdog and scheduled-job behavior.
-   If they cannot supply that interface, stop: this proposal is not a substitute.
-2. In Flume's authorized source lane, bind the existing adapter to that owner-provided
-   held maintenance lease, acquire it **before inventory**, hold it until all source
-   SQLite connections close and staging completes, and fail before archive/retention
-   when unavailable or lost. Restore must similarly obtain a lease that covers its
-   isolated parent, every relevant ancestor and staging entry through publication or
-   cleanup. Do not implement a flag or flock as a claim of fleet-wide exclusion.
-3. Using only disposable fixtures under the active profile scratch directory, exercise
-   no-lease/lost-lease refusal, actual controlled interleavings at both old race
-   boundaries, WAL committed/uncommitted correctness, parent/stage mutation and
-   cleanup, last-good archive/SHA preservation, links and retention. Run the focused
-   suite on both interpreters and obtain independent SPEC/QUALITY review of the exact
-   commit. Only a demonstrated maintained exclusion contract can close these races.
-4. Parent coordinates any separately authorized live maintenance, missing inventory
-   repair, Candybar API readback/sole-clock doctor, actual scheduled terminal run,
-   archive/SHA and isolated recovery. No source landing, registration, activation or
-   live backup/restore follows from this recommendation alone.
+### Bounded writer and lock matrix
 
-## Precise continuation
+This is a source inspection, not an exhaustive live-process census. Flume paths
+below are from this worktree; Hermes source observations are from local checkout
+`e3d5fe7aeeb7484ee9a0d8e32337c6c43b57c692`, not proof of every running binary.
 
-1. Preserve this exact branch as source-only; retain the safety hold. Flume owner
-   must establish and document an **enforceable** restore parent-placement and
-   staging-source ownership fence spanning publication and cleanup, or an
-   explicitly enforced concurrency contract that rules out those mutations. A
-   point-in-time path/inode check, descriptor pin alone, or `RENAME_NOREPLACE`
-   alone is not that fence. Independently verify the final operation boundaries
-   using an authorized isolated synthetic workflow before claiming closure.
-2. Flume owner must specify a supported way to bind the actual SQLite-held source
-   to inventory identity **and** maintain a stable database/sidecar namespace for
-   the entire SQLite operation, without unsafe sidecar interactions. If this
-   cannot be enforced under the existing host contract, return one concrete
-   filesystem snapshot or coordinated application-quiescence proposal for owner
-   authorization; neither is presently authorized. Procfd counts, private ABI,
-   raw live copies, hardlink aliases and path rechecks do not establish the gate.
-3. Implement only after the contracts are justified; rerun the focused suites on
-   both actual interpreters and real engine, including independently verified
-   boundary tests, then obtain fresh independent SPEC and QUALITY review of the
-   exact immutable candidate. Reconcile live inventory and only then follow the
-   separate parent-owned Candybar readback, natural scheduled terminal run,
-   SHA/coverage, failure-preservation and isolated restore gates. Until all of
-   these are satisfied, do not land to main, register, enable or use live state.
+| Writer / operation | Observed behavior and lock boundary | Implication |
+|---|---|---|
+| Hermes gateway and standalone agents | `gateway/session_recovery.py` creates persisted sessions; `gateway/shutdown_flush.py` appends messages; `persistence/sqlite/_registry.py:1-26` documents process-local holder, checkpoint and WAL lifecycle; `sqlite_support.py:345-346,452-455` attempts WAL with fallback. | Normal database writes/checkpoints are expected, not proof of namespace replacement or a reason to stop all writers. The process-local holder registry is not a cross-process Flume lifecycle lock. |
+| Flume registry edits | `workforce/role.ts:110-116` takes advisory `<registry>.lock`; `hire/offboard.ts:221-225` and `hire/rehire.ts:148-152` use it for row updates. Backup `inventory()` reads the registry without taking it. | Serializes participating registry edits, not automatically the whole topology lifecycle or backup. |
+| Offboard, retire and rehire | `hire/offboard.ts:208-209,283-286` removes role directory including runtime and renames profile; `hire/retire.ts:335-346` optionally renames profile; `hire/rehire.ts:279-282,293-296` moves profile before the separately locked row update. | Ordinary supported lifecycle can relocate/remove source roots outside the row lock; holding only `<registry>.lock` in backup does not fence those operations. |
+| Singleton remediation | `parity/rules.ts:2970-3025` `homeStore` moves the database and separately renames sidecars; `:4236-4298` invokes it and rewrites/parks links. `engine/Recipe.ts:156-161` invokes migrations directly. No common backup lifecycle lock is evident in the inspected path. | Explicit source/sidecar namespace mutator; normal SQLite locking is not a substitute for coordinating this migration. The code's comment about moving an open store is not independent proof of sidecar safety. |
+| Hire/onboard and template steps | `hire/HireRecipe.ts:153-156,239-240` existing onboard uses registry projection rather than rerunning provisioning; template `.scripts/20-runtime-repo.sh:38-91` creates runtime and seeds missing entries, and delegates singleton wiring. | New provisioning and registry publication are separate operations; no whole-window mutual exclusion with backup was established. Investigate actual entrypoints and rollback, not only row writes. |
+| Config / skills | The documented `agent-fleet-operations` config contract uses a per-profile **config** lock and registry-before-profile order; template `10-hermes-profile.sh` invokes skill sync and changes profile entries. | A config lock is not demonstrated to fence root relocation or every included path; normal non-database file changes remain a staging consistency concern. |
+| Backup / restore | `scripts/hermes-runtime-backup.py:598-604` locks only the backup destination; `:226-253` opens SQLite via procfd spelling; `:674-714` checks then publishes/cleans staging. | No existing shared lifecycle lock across the relevant source and restore boundaries is established. |
+
+**Agent-owned next step:** Flume and Hermes implementation owners should trace the
+actual lifecycle entrypoints and establish a small supported cooperative exclusion
+contract for relevant *source namespace relocation*, inventory through each SQLite
+close (and coverage/staging as required), including offboard/rehire, singleton
+remediation and provisioning/rollback. Integrate backup with that owner contract
+only after verifying every relevant participant and lock ordering; keep ordinary
+SQLite writers live using supported SQLite locking/backup semantics. In parallel,
+specify and test the trusted-private-parent restore contract, including normal
+competing restore/cleanup and parent-placement behavior. A different supported
+design that meets these boundaries is equally acceptable; no fleet-wide drain is
+mandated. If a genuinely necessary design later requires interrupting identified
+runtime writers, present its concrete service behavior and unknown duration as a
+separate owner choice; no such interruption is requested now.
+
+Then exercise disposable synthetic fixtures under the profile scratch directory,
+including source identity/sidecar behavior, committed and uncommitted WAL data,
+restore containment, failure preservation, links and retention; run focused suites
+on both interpreters and obtain independent SPEC/QUALITY review of the exact code
+candidate. Parent separately owns any authorized live inventory reconciliation,
+Candybar API readback and sole-clock doctor, scheduled terminal archive/SHA run,
+and isolated recovery. No main landing, registration, activation or live backup/
+restore until executable blockers and their separate gates are resolved.
