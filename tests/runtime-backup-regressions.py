@@ -34,6 +34,11 @@ SCRATCH = Path(os.environ["TMPDIR"])
 
 class RecoveryTests(unittest.TestCase):
     def setUp(self):
+        if self._testMethodName not in {
+            "test_every_registry_row_is_included_with_policy",
+            "test_registry_rejects_empty_duplicate_unsafe_and_shared_profiles",
+        }:
+            self.skipTest("PJAN-14: run/restore disabled by the safety hold")
         self.temp = tempfile.TemporaryDirectory(prefix="p14-", dir=SCRATCH)
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name)
@@ -431,6 +436,99 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn("alice:", result["error"])
         self.assertIn("state.db", result["error"])
         self.assertFalse(self.archive.exists())
+
+
+class SafetyHoldTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="p14-hold-", dir=SCRATCH)
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.fleet = self.root / "fleet"
+        self.profile = self.fleet / "profiles/alice"
+        self.runtime = self.root / "project/role/runtime"
+        self.dest = self.root / "archives"
+        for path in (self.profile / "sessions", self.profile / "memories", self.runtime, self.dest):
+            path.mkdir(parents=True)
+        self.dest.chmod(0o700)
+        self.profile.joinpath("state.db").write_bytes(b"fixture state, never opened by guard")
+        self.registry = self.fleet / "agents-registry.yaml"
+        self.registry.write_text(yaml.safe_dump({"agents": {"alice": {
+            "profile_name": "alice", "role_dir": str(self.runtime.parent)}}}))
+        self.archive = self.dest / "fixture.tar.gz"
+        manifest = {"schema_version": 1, "inventory": {"employees": []},
+                    "files": {}, "links": {}, "directories": [], "dependencies": []}
+        with tarfile.open(self.archive, "w:gz") as tar:
+            directory = tarfile.TarInfo("snapshot/employees")
+            directory.type = tarfile.DIRTYPE
+            tar.addfile(directory)
+            contents = json.dumps(manifest).encode()
+            member = tarfile.TarInfo("snapshot/manifest.json")
+            member.size = len(contents)
+            tar.addfile(member, io.BytesIO(contents))
+        Path(str(self.archive) + ".sha256").write_text(backup.digest(self.archive) + "\n")
+        (self.dest / "last-success.json").write_text("previous success fixture")
+        (self.dest / "last-run.json").write_text("previous attempt fixture")
+        self.prefix = [sys.executable, str(ROOT / "scripts/hermes-runtime-backup.py"),
+                       "--fleet-home", str(self.fleet), "--registry", str(self.registry),
+                       "--dest", str(self.dest), "--forever-ago", ENGINE]
+
+    def call(self, *args, **kwargs):
+        return subprocess.run([*self.prefix, *map(str, args)], capture_output=True,
+                              text=True, timeout=30, **kwargs)
+
+    def test_run_refuses_without_mutating_existing_artifacts_or_reading_inventory(self):
+        before = {p.name: p.read_bytes() for p in self.dest.iterdir()}
+        self.registry.unlink()
+        result_file = self.root / "candybar-result.json"
+        result = self.call("run", env={**os.environ, "CANDYBAR_RESULT_FILE": str(result_file),
+                                       "ALLOW_NO_TICKET": "1", "PJAN14_UNSAFE": "1"})
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"status": "fail", "error": backup.SAFETY_HOLD})
+        self.assertEqual(json.loads(result_file.read_text())["status"], "fail")
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.dest.iterdir()})
+        self.assertEqual(self.profile.joinpath("state.db").read_bytes(), b"fixture state, never opened by guard")
+
+    def test_run_refuses_before_creating_absent_destination(self):
+        shutil.rmtree(self.dest)
+        result = self.call("run")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(backup.SAFETY_HOLD, result.stdout)
+        self.assertFalse(self.dest.exists())
+
+    def test_restore_refuses_before_inspection_or_destination_writes(self):
+        target = self.root / "new-parent/drill"
+        result = self.call("restore", self.root / "nonexistent.tar.gz", target)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(json.loads(result.stdout)["error"], backup.SAFETY_HOLD)
+        self.assertFalse(target.parent.exists())
+        with self.assertRaises(backup.UnsafeOperationDisabled):
+            backup.run(None)
+
+    def test_inventory_and_existing_archive_verify_remain_available(self):
+        inventory = self.call("inventory")
+        self.assertEqual(inventory.returncode, 0, inventory.stdout + inventory.stderr)
+        self.assertEqual(json.loads(inventory.stdout)["employees"][0]["employee"], "alice")
+        verified = self.call("verify", self.archive)
+        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+        self.assertEqual(json.loads(verified.stdout)["status"], "success")
+        self.assertFalse(any(self.dest.glob(".verify-*")))
+        Path(str(self.archive) + ".sha256").write_text("0" * 64)
+        rejected = self.call("verify", self.archive)
+        self.assertEqual(rejected.returncode, 1)
+        self.assertIn("SHA-256 mismatch", rejected.stdout)
+
+    def test_concurrent_held_commands_all_refuse_without_touching_destination(self):
+        before = {p.name: p.read_bytes() for p in self.dest.iterdir()}
+        commands = [[*self.prefix, "run"], [*self.prefix, "run"],
+                    [*self.prefix, "restore", str(self.archive), str(self.root / "drill")]]
+        workers = [subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                   for cmd in commands]
+        for worker in workers:
+            out, err = worker.communicate(timeout=30)
+            self.assertEqual(worker.returncode, 1, err)
+            self.assertEqual(json.loads(out)["error"], backup.SAFETY_HOLD)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.dest.iterdir()})
+        self.assertFalse((self.root / "drill").exists())
 
 
 if __name__ == "__main__":

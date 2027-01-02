@@ -40,6 +40,14 @@ class BackupError(Exception):
     pass
 
 
+class UnsafeOperationDisabled(BackupError):
+    """The held lifecycle and restore contracts are not implemented yet."""
+
+
+SAFETY_HOLD = ("PJAN-14 safety hold: backup and restore are disabled until "
+               "source lifecycle coordination and restore containment are implemented")
+
+
 class UniqueLoader(yaml.SafeLoader):
     pass
 
@@ -512,6 +520,7 @@ def engine(args, source, retain):
 
 
 def run(args):
+    raise UnsafeOperationDisabled(SAFETY_HOLD)
     info = inventory(args)
     if info["errors"]:
         raise BackupError("; ".join(info["errors"]))
@@ -591,6 +600,7 @@ def main():
             code = 0
         else:
             if args.command == "restore":
+                raise UnsafeOperationDisabled(SAFETY_HOLD)
                 destination = args.destination
                 if destination.exists() or destination.is_symlink():
                     raise BackupError("restore destination must not exist")
@@ -624,7 +634,7 @@ def main():
     except (BackupError, OSError, ValueError, KeyError, TypeError, RuntimeError, sqlite3.Error, tarfile.TarError) as exc:
         result = {"status": "fail", "error": str(exc)}
         code = 1
-        if args.command == "run" and args.dest.is_dir() and not args.dest.is_symlink():
+        if args.command == "run" and not isinstance(exc, UnsafeOperationDisabled) and args.dest.is_dir() and not args.dest.is_symlink():
             try:
                 info = inventory(args)
                 validate_dest(args.dest, info)
