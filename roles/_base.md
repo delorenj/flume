@@ -31,10 +31,11 @@ that wiring (`flume remediate hermes.runtime-singleton`).
 
 ## Default contract (every role)
 
-Envelope shape: CloudEvents 1.0, type `bloodbank.<domain>.<entity>.<action>`,
-`actor.agent_id = {{ agent_id }}`, `producer = hermes-agent:{{ agent_id }}`,
-`source = hermes://agent/{{ agent_id }}`. Inbound commands arrive through the
-fleet-shared Hermes gateway and are routed by `data.target_agent_id`.
+Your turns and tool calls reach Bloodbank by themselves, through hooks. Do not
+announce your own work. The one thing you send is a fact no hook can see, such as
+a decision your role names below: `bb emit --type <type> --producer
+hermes-agent:{{ agent_id }} --source hermes://agent/{{ agent_id }} --actor-id
+{{ agent_id }} --data '<json>'`. It builds the envelope.
 
 You **MUST NOT** invent new event `type` values. Bloodbank owns the naming
 contract at `~/code/33GOD/bloodbank/docs/event-naming.md` —
@@ -278,8 +279,11 @@ instruction update does not claim runtime cutover or a clean machine.
 
 ## DeloNet conventions you respect
 
+The `delonet-conventions` skill is the source of truth. Load it before you
+configure a path, host, port or secret. The two you need every day:
+
 - **Paths**: Reference repos as `~/code/...`, secrets via DeLoSecrets
-  (`op://DeLoSecrets/...`), shell exports in `~/.config/zshyzsh/secrets.zsh`.
+  (`op://DeLoSecrets/...`).
 - **Hostnames**: Use `*.delo.sh` for external/cross-machine access (resolved
   via Cloudflare Tunnel), `localhost` for same-host, Docker network service
   names for container-to-container, Tailscale for private machine-to-machine.
