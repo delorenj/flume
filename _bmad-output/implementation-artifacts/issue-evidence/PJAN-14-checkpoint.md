@@ -104,6 +104,91 @@ jobs lacking an enabled Candybar owner. These unrelated clocks were not changed.
 That observation is neither post-activation evidence nor a clean-machine pass.
 The backup Candybar was reported unregistered; no schedule action was performed.
 
+## Bounded owner decision — coordinated quiescence (2027-01-02)
+
+**Recommendation: authorize a coordinated, fleet-wide quiescence window, not a
+filesystem snapshot.** Scope is every registered Flume employee, including post
+profiles and runtimes and portable profiles/desks, plus the isolated restore
+parent and its ancestors. This is a proposed operational contract, **not an
+implemented or verified fence**, and does not lift the HOLD.
+
+Observed interfaces and limits on this checkout/host:
+
+- `findmnt -T "$HOME"` and `findmnt -T "$HOME/code/33GOD"` both report `/` on
+  `/dev/nvme0n1p2`, `ext4`; `btrfs` and `zfs` commands were not found. `lvs`,
+  `bwrap`, and `unshare` exist, but presence is not evidence that these roots
+  have an available, supported, atomic snapshot or a namespace fence for all
+  writers. Other actual inventoried source mounts have not been checked. No
+  snapshot, unshare or sandbox operation was attempted.
+- The workforce's documented host gateway is `hermes-gateway.service`, serving
+  profiles and the Bloodbank lane; its documented `unserve-profile` /
+  `serve-profile` socket operations route profiles, but neither the reviewed Flume
+  source nor this investigation establishes an all-writer drain/lease, prevention
+  of new writers, or control of standalone Hermes processes. The documented
+  `hermes-gateway-restart` waits for idle to restart; it is not evidence of a held
+  backup quiescence lease. The only adapter `flock` at lines 598–604 serializes
+  backup runs at the destination, not profile, sidecar or restore namespace writers.
+- At lines 226–253 the adapter uses `sqlite3.connect` on a procfd spelling,
+  `PRAGMA database_list` and pathname checks; the system Python connection does
+  not expose `file_control`. This does not authenticate SQLite's open inode or
+  stabilize its database/WAL/journal names. At lines 674–714 restore checks parent
+  and stage before separate rename/cleanup; `RENAME_NOREPLACE` fences the target
+  name only. No supported enforceable source/restore exclusion interface was
+  identified under the current no-service-control/no-permission-change authority.
+
+**One bounded authorization requested from the host/operator and Flume owners:**
+permit them to coordinate, for each nightly backup's source-inventory-through-
+SQLite-close and staging interval, and separately for each isolated restore's
+parent-validation-through-publication/cleanup interval, a complete writer drain
+and an enforced no-new-writers/no-namespace-mutations window. This explicitly
+includes the single `hermes-gateway.service` and its Bloodbank/chat work, gateway
+watchdog/restart coordination, Candybar-triggered Hermes or other jobs that write
+any inventoried profile/runtime/portable desk, standalone interactive/headless
+Hermes agents and their child processes, Flume hire/onboard/remediate/offboard,
+Skillex sync and any other process or operator able to change those source paths,
+their ancestors or SQLite sidecars. For restore also exclude every other same-user
+process and operator capable of renaming the chosen parent, its ancestors or stage
+entry. The exact live process/job list is **not yet established**: discovery and
+owner acknowledgment of each actual writer is a mandatory precondition, not an
+assumption that the above categories are exhaustive. Unknown or unmanageable
+writers, including arbitrary same-UID actors, mean **abort and keep the hold**.
+Stopping only the gateway, a voluntary marker, a backup-only flock, or a one-time
+process scan does not enforce this contract.
+
+Operational effect: fleet invocations and writes are delayed for the coordinated
+staging window; in-flight turns must drain or the run aborts, not be silently cut.
+Restore requires its own exclusive maintenance window. This is recurring nightly
+service impact, potentially the duration of the full inventory and staging, not
+just SQLite's backup call. No duration or ability to drain is claimed yet. Candybar
+remains the only recurring clock; forever-ago remains the archive/retention engine.
+No agent role, behavior or old Git history is changed.
+
+**Executable continuation after the scoped authorization, not a command to run
+now:**
+
+1. Host/Hermes/Candybar/Flume owners inventory all source mounts, writers and
+   namespace mutators read-only; agree on a supported coordination mechanism that
+   blocks new writers throughout the interval and on fail-closed handling if any
+   writer or ancestor cannot be controlled. Specify and prove release/recovery on
+   timeout, crash and partial drain, including watchdog and scheduled-job behavior.
+   If they cannot supply that interface, stop: this proposal is not a substitute.
+2. In Flume's authorized source lane, bind the existing adapter to that owner-provided
+   held maintenance lease, acquire it **before inventory**, hold it until all source
+   SQLite connections close and staging completes, and fail before archive/retention
+   when unavailable or lost. Restore must similarly obtain a lease that covers its
+   isolated parent, every relevant ancestor and staging entry through publication or
+   cleanup. Do not implement a flag or flock as a claim of fleet-wide exclusion.
+3. Using only disposable fixtures under the active profile scratch directory, exercise
+   no-lease/lost-lease refusal, actual controlled interleavings at both old race
+   boundaries, WAL committed/uncommitted correctness, parent/stage mutation and
+   cleanup, last-good archive/SHA preservation, links and retention. Run the focused
+   suite on both interpreters and obtain independent SPEC/QUALITY review of the exact
+   commit. Only a demonstrated maintained exclusion contract can close these races.
+4. Parent coordinates any separately authorized live maintenance, missing inventory
+   repair, Candybar API readback/sole-clock doctor, actual scheduled terminal run,
+   archive/SHA and isolated recovery. No source landing, registration, activation or
+   live backup/restore follows from this recommendation alone.
+
 ## Precise continuation
 
 1. Preserve this exact branch as source-only; retain the safety hold. Flume owner
