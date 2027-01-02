@@ -7,7 +7,26 @@ improves restore containment but publication and cleanup are not fully fenced
 against concurrent namespace mutation. This document is not evidence of
 registration, activation, a successful scheduled backup, or a safe restore.
 
-## Safety hold — unsafe, not landable
+## Safety hold — containment candidate, not ticket acceptance
+
+**Source-only fail-closed containment:** `run` and `restore` now exit 1 with a
+PJAN-14 safety-hold error before source inventory, archive operations, destination
+creation or restore extraction. No environment variable enables them. The direct
+Python entrypoints refuse too. Existing `last-success.json`, `last-run.json`,
+archives and checksums are untouched on this refusal; when Candybar provides
+`CANDYBAR_RESULT_FILE`, the CLI writes its normal failure result there. `inventory`
+and `verify` remain available; `verify` extracts into a private temporary workspace,
+so use a trusted destination outside active sources, not an untrusted pathname.
+These guards do not protect an older executable already on main or deployed until a
+separately reviewed containment-only integration lands. The branch contains unsafe
+predecessors: **do not merge it wholesale to deliver the guard**.
+
+This disables functionality; it does not fix source identity, SQLite/WAL behavior,
+restore publication, or satisfy backup/recovery acceptance. Twenty-four legacy
+run/restore fixture tests are explicitly skipped while the guard is active; their
+passing again is required when an independently reviewed safe implementation
+re-enables the commands. The remaining legacy and guard tests are not proof that
+live recovery works.
 
 **PJAN-14 partial checkpoint:** inventory now records active post `state.db`
 identity and staging rejects an omitted or replaced store before archive creation
@@ -25,8 +44,9 @@ current behavior or proof that these remaining boundaries are safe.
 The implementation at `84996fb526d2c6cc620b3292cf318ae6cb7597ae` is **not safe to
 merge, register, enable, or use on live state**. Three P1 races were reproduced
 with real subprocesses, syscall delays and forever-ago 0.3.0 on that older revision.
-The subsequent safety handoff changes documentation only; it does not fix or disable
-that runner. The contract and commands below describe the intended design, not an
+The subsequent documentation-only safety handoff did not fix or disable that
+runner; the newer source-only guard described above is not yet integrated on main.
+The contract and commands below describe the intended design, not an
 approved recovery procedure for the current candidate.
 
 | Historical boundary on `84996fb` | Historical observation | Remaining requirement for current candidate |

@@ -4,8 +4,36 @@
 backup/restore.** Ordinary source-branch preservation is authorized; the parent
 `pjangler-pm` owns that separate delivery. This checkpoint is technical evidence,
 not a replacement for board state. The unsafe runner is already present on main;
-this branch does not remove or contain that existing exposure. Escalate containment
-to the existing Flume implementation owner; do not operate the runner on live data.
+this source-only containment is not deployed there. Do not operate the runner on
+live data.
+
+## Source-only containment candidate
+
+The branch now contains a fail-closed guard at the start of both `run()` and
+`restore_archive()`. It refuses unconditionally, including direct callers and
+concurrent invocations; inventory and verify remain available. Refusal preserves
+existing archives, checksums and success/attempt receipts; Candybar's explicit
+result-file interface still receives failure. This is partial containment, **not**
+a working backup, restore or PJAN-14 acceptance. The old unsafe executable on
+main is unaffected until a separately reviewed containment-only integration;
+never merge unsafe predecessors wholesale to deliver this guard.
+
+Synthetic checks exercise CLI and direct-entrypoint refusals, concurrently issued
+commands, prior artifact preservation, Candybar failure reporting, fixture inventory,
+and verification of an existing synthetic archive. `verify` writes a private
+temporary extraction under its destination and assumes a trusted destination;
+this guard does not resolve the separate verification-path concurrency question.
+The previous recovery regressions depending on enabled run/restore are explicitly
+skipped, not counted as passed. No real fleet state was backed up or restored.
+
+This containment round: `/usr/bin/python3 tests/runtime-backup-regressions.py`
+and `python3 tests/runtime-backup-regressions.py` each exited 0 with 8 passing,
+24 skipped; real-engine provisioning fixture exited 0 with 3 cases. `npm run
+typecheck` and `npm run build` exited 0. The first guard test run on both
+interpreters failed because the synthetic verification destination had incorrect
+permissions; its fixture was corrected to 0700 and both were rerun successfully.
+Full `npm test` was not run because its baseline hardcodes `/tmp`, outside the
+scratch-only boundary. No independent review is claimed for this candidate.
 
 ## Candidate and ownership
 
